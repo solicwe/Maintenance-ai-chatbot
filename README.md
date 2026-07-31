@@ -4,7 +4,7 @@ A retrieval-augmented assistant for factory maintenance technicians. A technicia
 code or describes a fault, and the system searches the equipment manuals for that machine and
 returns the corrective procedure in Thai, with citations to the manual pages it used.
 
-**[View the live demo](https://solicwe.github.io/Maintenance-ai-chatbot/)** — a static preview of
+**[View the live demo](https://solicwe.github.io/Maintenance-ai-chatbot/)**: a static preview of
 the full interface, running on sample data. No server or API key required.
 
 ## How it works
@@ -51,7 +51,7 @@ MTNBOT_ADMIN_PASSWORD=...                         # unset disables the admin acc
 MTNBOT_USER_PASSWORD=...                          # unset disables the user account
 ```
 
-Everything else — model names, temperature, retrieval depth, web search, and the system prompts —
+Everything else (model names, temperature, retrieval depth, web search, and the system prompts)
 is editable from the **Settings** page or directly in `config.json`. Copy `config.example.json` as
 a starting point; if the file is absent the application writes defaults on first run.
 

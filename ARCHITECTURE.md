@@ -70,7 +70,7 @@ For a real deployment set the env vars below or a `.env` file. Behind a reverse 
 - `/login` (public) · `/` home (`home.html`) · `/chat` (`index.html`)
 - `/machines` machine hub (QR → pick controller → scoped chat) · `/settings` AI settings + prompt
   editor · `/feedback` feedback admin · `/sources` data-source dashboard
-- `/documents` (admin) — unified hub: PDF docs (kind/tag/tree) **+ Data tab** (Error DB / Error Table
+- `/documents` (admin): unified hub: PDF docs (kind/tag/tree) **+ Data tab** (Error DB / Error Table
   Excel / Part-YA)
 - Navigation is a shared hamburger **sidebar drawer** (`templates/_nav.html`, global Alpine
   `$store.nav`, role-aware). `routers/data_admin.py` serves ONLY `/api/master-data/*`; the
@@ -78,7 +78,7 @@ For a real deployment set the env vars below or a `.env` file. Behind a reverse 
 
 ### Page UI notes
 
-- **`/documents`** (2 top tabs — `documents.js` + `knowledge.js`):
+- **`/documents`** (2 top tabs: `documents.js` + `knowledge.js`):
   - **เอกสาร (PDF)**: table + **tree** views. Tree is `Brand→Model→Kind(Manual/Knowledge)→Category→files`
     with expand/collapse-all + a Manual↔Knowledge filter. Upload picks Kind → per-kind Category; each
     file carries ONE **Tag** (`Flow Chart/Matrix/Wiring Diagram/Mechanism/Exploded View`, set in the
@@ -95,7 +95,7 @@ For a real deployment set the env vars below or a `.env` file. Behind a reverse 
 
 ## Authentication (utils/auth.py + auth_guard middleware in run_web.py)
 
-- Two roles, password-based. **No built-in defaults** — passwords come ONLY from env
+- Two roles, password-based. **No built-in defaults**: passwords come ONLY from env
   (`MTNBOT_ADMIN_PASSWORD` / `MTNBOT_USER_PASSWORD`); an account whose password is unset is
   **DISABLED** (fail-closed, no login possible). `user` → Home + Chat (+ a few read GETs in
   `is_user_allowed`); `admin` → everything.
@@ -103,7 +103,7 @@ For a real deployment set the env vars below or a `.env` file. Behind a reverse 
   of the two env accounts, so each technician can have their own credential + audit trail
   (`verify_login` falls through to them).
 - Session = signed cookie (`SessionMiddleware`, 12h). `https_only` is OFF by default (so login works
-  over plain http on a LAN) — set `MTNBOT_HTTPS_ONLY=1` only when actually served over HTTPS.
+  over plain http on a LAN). Set `MTNBOT_HTTPS_ONLY=1` only when actually served over HTTPS.
 
 ## Prompts (prompts.py + data/custom_prompts.json)
 
@@ -114,18 +114,18 @@ For a real deployment set the env vars below or a `.env` file. Behind a reverse 
 ## Data sources (the cross-reference system)
 
 Domain adapter package `engines/data_sources/`, selected by `config.sources.provider`:
-- **`mssql`**: `MirrorAdapter` reads `data/mirror/*.json` — the chat **never** queries SQL live.
-- **`local`** (default in the shipped config): `LocalAdapter` — local `mc_engine` machine list +
+- **`mssql`**: `MirrorAdapter` reads `data/mirror/*.json`: the chat **never** queries SQL live.
+- **`local`** (default in the shipped config): `LocalAdapter`: local `mc_engine` machine list +
   breakdown_db + diagrams from `data/diagrams/`.
 - **`off`**: no cross-reference.
 - `engines/cross_ref.py` composes the context sections; reads both real (`MC_*`/`PART_*`/Daily-Report)
   and legacy lowercase column shapes via an alias helper.
 
 **Read-only SQL mirror** (`engines/source_sync.py`, run via `sync_sources.py` / `run_sync.bat` or
-`POST /api/sources/sync`) — optional, only if you have a plant database:
+`POST /api/sources/sync`). Optional, only if you have a plant database:
 - Pulls tables → `data/mirror/{machines,parts,bom,parts_mc,pm_std,repairs}.json`. Table names are
-  placeholders (`[YOUR_DB].[dbo].[…]`) — point them at your own schema.
-- **SELECT-only** (guarded) + `ApplicationIntent=ReadOnly` + autocommit + TOP caps — cannot modify the
+  placeholders (`[YOUR_DB].[dbo].[…]`). Point them at your own schema.
+- **SELECT-only** (guarded) + `ApplicationIntent=ReadOnly` + autocommit + TOP caps, and cannot modify the
   DB. Use a **read-only login** (`db_datareader`); password in env `MTNBOT_MSSQL_PASSWORD`.
 - Config: `sources.provider="mssql"` + `sources.mssql{driver,server,username,encrypt}`.
 - `/sources` dashboard is **server-paginated** (`/api/sources?source=&offset=&limit=&q=`) over the full
@@ -133,7 +133,7 @@ Domain adapter package `engines/data_sources/`, selected by `config.sources.prov
 
 ## Deployment
 
-See **`DEPLOY.md`** — Windows Server + IIS reverse proxy (`/AI_CHATBOT` → `localhost:8777`), `.env`
+See **`DEPLOY.md`** for Windows Server + IIS reverse proxy (`/AI_CHATBOT` → `localhost:8777`), `.env`
 config (`.env.example`), `run_web.bat` / `run_sync.bat`, daily-sync Task Scheduler, and a go-live
 security checklist. The app loads `.env` on startup (python-dotenv), auto-generates a per-install
 `data/.secret_key` if `MTNBOT_SECRET_KEY` is unset, and prints a **PRODUCTION CHECKLIST** warning for
@@ -179,25 +179,25 @@ content is parked to `manual_legacy/` on first boot by `utils/doc_migration.py`)
 ## Environment
 
 Set via real env vars OR a gitignored `.env` file (auto-loaded by python-dotenv; see `.env.example`).
-- `MTNBOT_LOCAL_BASE_URL` / `MTNBOT_LOCAL_API_KEY` — the AI endpoint + key (REQUIRED; env-only,
+- `MTNBOT_LOCAL_BASE_URL` / `MTNBOT_LOCAL_API_KEY`: the AI endpoint + key (REQUIRED; env-only,
   never in config.json or the UI). Model names live in `config.json` (`ai.local.*`).
-- `MTNBOT_ADMIN_PASSWORD` / `MTNBOT_USER_PASSWORD` — login passwords (env-only; unset = disabled)
-- `MTNBOT_SECRET_KEY` — cookie signing key. If unset, the app auto-generates & persists a per-install
+- `MTNBOT_ADMIN_PASSWORD` / `MTNBOT_USER_PASSWORD`: login passwords (env-only; unset = disabled)
+- `MTNBOT_SECRET_KEY`: cookie signing key. If unset, the app auto-generates & persists a per-install
   random key in `data/.secret_key` (env always wins).
-- `MTNBOT_ENV=production` — master switch: flips security defaults to fail-closed (refuse to start on
+- `MTNBOT_ENV=production`: master switch: flips security defaults to fail-closed (refuse to start on
   built-in passwords, Secure cookie, warns if CSRF origins unset). Individual `MTNBOT_*` overrides
   still win. Logic in `utils/runtime_env.py` (unit-tested).
-- `MTNBOT_HTTPS_ONLY=1` — Secure cookie (auto-on under `MTNBOT_ENV=production`)
-- `MTNBOT_MSSQL_PASSWORD` — read-only SQL login password (for the mirror sync)
-- `MTNBOT_PORT` (or `PORT`) — web app port (default 8777)
-- `ROOT_PATH=/AI_CHATBOT` — when behind a reverse proxy
+- `MTNBOT_HTTPS_ONLY=1`: Secure cookie (auto-on under `MTNBOT_ENV=production`)
+- `MTNBOT_MSSQL_PASSWORD`: read-only SQL login password (for the mirror sync)
+- `MTNBOT_PORT` (or `PORT`): web app port (default 8777)
+- `ROOT_PATH=/AI_CHATBOT`: when behind a reverse proxy
 - Python 3.12+. `config.json` and `.env` are gitignored.
 
 ## Conventions
 
 - Language: Thai + English technical terms (never CJK; filtered in `_filter_chinese`).
-- All prompts live in `prompts.py` / `custom_prompts.json` — never duplicate elsewhere.
+- All prompts live in `prompts.py` / `custom_prompts.json`: never duplicate elsewhere.
 - Tailwind CSS is prebuilt: after editing templates run
   `npx tailwindcss -i ./static/css/tailwind.src.css -o ./static/css/tailwind.css --minify`.
-- `data/custom_prompts.json`, `data/feedback.json`, `config.json` hold real user data — back up before
+- `data/custom_prompts.json`, `data/feedback.json`, `config.json` hold real user data. Back it up before
   destructive writes.
