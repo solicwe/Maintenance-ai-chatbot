@@ -1,0 +1,372 @@
+{% extends "_base.html" %}
+{% block page_title %}แหล่งข้อมูล (Data Sources){% endblock %}
+{% block page_subtitle %}ข้อมูลจาก SQL mirror (Machine / Parts / Repair){% endblock %}
+{% block title %}Data Sources — Hozenjung AI{% endblock %}
+{% block body_attrs %} x-data="sourcesPage()" x-cloak{% endblock %}
+{% block content %}
+
+    <div class="max-w-7xl mx-auto space-y-5">
+
+        <!-- Toolbar: provider status + sync/add + search + source picker -->
+        <div class="app-card p-4 space-y-3">
+            <!-- Provider banner -->
+            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                <div class="flex flex-wrap items-center gap-2 text-sm">
+                    <span class="text-slate-500">แหล่งข้อมูล (provider):</span>
+                    <span class="px-2 py-0.5 rounded-full text-xs font-semibold"
+                          :class="provider === 'mssql' ? 'bg-green-100 text-green-700' : provider === 'local' ? 'bg-indigo-100 text-indigo-700' : 'bg-gray-100 text-gray-500'"
+                          x-text="provider || '...'"></span>
+                    <span x-show="syncedAt" class="text-xs text-slate-400">sync ล่าสุด: <span x-text="syncedAt"></span></span>
+                    <span x-show="provider !== 'mssql'" class="text-xs text-amber-600 hidden sm:inline">— ยังไม่ได้ใช้ SQL mirror; ตั้ง sources.provider=mssql + กด Sync เพื่อใช้ข้อมูลจริง</span>
+                    <button @click="syncNow()" :disabled="syncing"
+                            class="ml-1 px-3 py-1 bg-indigo-600 text-white text-xs rounded-lg hover:bg-indigo-700 disabled:opacity-50 transition-colors">
+                        <span x-text="syncing ? 'กำลังซิงค์...' : 'Sync now'"></span>
+                    </button>
+                    <button @click="openAddSql()" class="px-3 py-1 border border-emerald-300 text-emerald-700 text-xs rounded-lg hover:bg-emerald-50 transition-colors inline-flex items-center gap-1" title="เพิ่ม SQL source ของคุณเองให้ AI ใช้">
+                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path></svg>เพิ่ม SQL
+                    </button>
+                    <span x-show="syncMsg" x-text="syncMsg" :class="syncOk ? 'text-green-600' : 'text-red-600'" class="text-xs"></span>
+                </div>
+                <input type="text" x-model="search" @input.debounce.400ms="onSearch()" placeholder="ค้นหาในทุกแถวของตารางนี้..."
+                       class="w-full sm:w-72 border border-slate-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500">
+            </div>
+
+            <!-- One compact source picker: built-in MS SQL mirror tables + your custom SQL in a single
+                 dropdown (replaces the old pill row). Custom sources also get แก้ไข / ดึงใหม่ / ลบ. -->
+            <div class="flex items-center gap-2 flex-wrap pt-3 border-t border-slate-200/70">
+                <label class="text-xs text-slate-500 shrink-0">ตาราง / แหล่งข้อมูล</label>
+                <select :value="tab" @change="setTab($event.target.value)"
+                        class="min-w-0 flex-1 sm:flex-none sm:w-96 px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500">
+                    <optgroup label="ตารางระบบ (MS SQL)">
+                        <template x-for="t in tabsList" :key="t.key"><option :value="t.key" x-text="t.label + '  (' + tabCount(t.key) + ')'"></option></template>
+                    </optgroup>
+                    <optgroup label="SQL ที่เพิ่มเอง" x-show="customSources.length">
+                        <template x-for="c in customSources" :key="c.name"><option :value="'custom:' + c.name" x-text="c.name + ' · ' + matchLabel(c.match_by) + '  (' + (c.rows ?? 0) + ')'"></option></template>
+                    </optgroup>
+                </select>
+                <!-- actions appear only for custom SQL (the editable sources you added) -->
+                <div x-show="isCustomTab" class="flex items-center gap-1.5 shrink-0">
+                    <button @click="openEditSql()" class="px-2.5 py-1 border border-indigo-200 text-indigo-700 rounded-lg hover:bg-indigo-50 transition-colors text-xs inline-flex items-center gap-1">
+                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"></path></svg>แก้ไข
+                    </button>
+                    <button @click="syncOneCustom()" class="px-2.5 py-1 border border-emerald-200 text-emerald-700 rounded-lg hover:bg-emerald-50 transition-colors text-xs inline-flex items-center gap-1">
+                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>ดึงใหม่
+                    </button>
+                    <button @click="deleteSql()" class="px-2.5 py-1 border border-red-200 text-red-600 rounded-lg hover:bg-red-50 transition-colors text-xs inline-flex items-center gap-1">
+                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg>ลบ
+                    </button>
+                </div>
+                <span x-show="isCustomTab && activeCustom()" class="text-[11px] text-slate-400" x-text="activeCustom() ? ('AI: ' + matchLabel(activeCustom().match_by) + (activeCustom().key_column ? ' · ' + activeCustom().key_column : '')) : ''"></span>
+            </div>
+
+            <p class="text-xs text-slate-400">ที่มา (source DB): <span class="font-mono text-slate-600" x-text="activeSrc"></span></p>
+        </div>
+
+        <div x-show="loading" class="text-center py-12 text-slate-500">กำลังโหลด...</div>
+        <div x-show="!loading && rows.length === 0" class="text-center py-12" :class="loadErr ? 'text-red-500' : 'text-slate-400'">
+            <span x-text="loadErr ? loadErr : (search ? 'ไม่พบแถวที่ตรงกับคำค้น' : 'ไม่มีข้อมูลในแหล่งนี้')"></span>
+        </div>
+
+        <!-- Table: fixed-height scroll box (sticky header) + SERVER-side pagination (scales to any size) -->
+        <div x-show="!loading && rows.length > 0" class="app-card overflow-hidden fade-in relative">
+            <!-- thin top progress bar instead of a full overlay, so paging never flickers the table -->
+            <div x-show="tabLoading" x-transition.opacity class="absolute top-0 left-0 h-0.5 bg-indigo-500 z-20 animate-pulse" style="width:100%"></div>
+            <div class="overflow-auto" style="max-height: calc(100vh - 290px);">
+                <table class="text-xs sm:text-sm">
+                    <thead class="bg-indigo-50 sticky top-0 z-10">
+                        <tr>
+                            <th class="px-3 py-2 text-left font-semibold text-slate-400 border-b border-slate-200 whitespace-nowrap">#</th>
+                            <template x-for="c in columns" :key="c">
+                                <th class="px-3 py-2 text-left font-semibold text-slate-700 border-b border-slate-200 whitespace-nowrap" x-text="c"></th>
+                            </template>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <template x-for="(r, i) in rows" :key="i">
+                            <tr :class="i % 2 === 0 ? 'bg-white' : 'bg-slate-50'" class="hover:bg-indigo-50/50">
+                                <td class="px-3 py-2 border-b border-slate-100 text-slate-400 whitespace-nowrap" x-text="(page-1)*pageSize + i + 1"></td>
+                                <template x-for="c in columns" :key="c">
+                                    <td class="px-3 py-2 border-b border-slate-100 text-slate-700 whitespace-nowrap max-w-[280px] truncate"
+                                        :title="cell(r, c)" x-text="cell(r, c)"></td>
+                                </template>
+                            </tr>
+                        </template>
+                    </tbody>
+                </table>
+            </div>
+            <!-- Pagination -->
+            <div class="flex items-center justify-between px-3 py-2 border-t border-slate-200 text-xs text-slate-500">
+                <span x-text="rangeLabel"></span>
+                <div class="flex items-center gap-1">
+                    <button @click="goPage(1)" :disabled="page <= 1"
+                            class="px-2.5 py-1 border border-slate-300 rounded hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed">« แรก</button>
+                    <button @click="goPage(page - 1)" :disabled="page <= 1"
+                            class="px-2.5 py-1 border border-slate-300 rounded hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed">ก่อนหน้า</button>
+                    <input type="number" min="1" :max="pageCount" x-model.number="jumpPage" @keydown.enter="goPage(jumpPage)"
+                           class="w-16 border border-slate-300 rounded px-1.5 py-1 text-center focus:ring-indigo-500 focus:border-indigo-500" placeholder="ไป…"
+                           title="พิมพ์เลขหน้าแล้วกด Enter" aria-label="ไปหน้า">
+                    <button @click="goPage(page + 1)" :disabled="page >= pageCount"
+                            class="px-2.5 py-1 border border-slate-300 rounded hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed">ถัดไป</button>
+                    <button @click="goPage(pageCount)" :disabled="page >= pageCount"
+                            class="px-2.5 py-1 border border-slate-300 rounded hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed">สุดท้าย »</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL: add a custom SQL source -->
+    <div x-show="showAddSql" x-cloak class="fixed inset-0 z-50 flex items-center justify-center p-4" x-transition
+         role="dialog" aria-modal="true" aria-label="เพิ่ม SQL Source" @keydown.escape.window="showAddSql=false">
+        <div class="fixed inset-0 bg-black/50" @click="showAddSql=false"></div>
+        <div class="relative bg-white rounded-2xl shadow-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto">
+            <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between sticky top-0 bg-white rounded-t-2xl z-10">
+                <h3 class="text-base font-semibold text-slate-800" x-text="editing ? 'แก้ไข SQL Source' : 'เพิ่ม SQL Source'"></h3>
+                <button @click="showAddSql=false" class="p-1.5 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-lg" aria-label="ปิด"><svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg></button>
+            </div>
+            <div class="p-5 space-y-3">
+                <div>
+                    <label class="block text-xs text-slate-500 mb-1">ชื่อ Source <span class="text-slate-300" x-show="!editing">(เว้นว่างได้ — ตั้งจากชื่อตารางให้)</span><span class="text-slate-300" x-show="editing">(แก้ชื่อไม่ได้)</span></label>
+                    <input x-model="newSql.name" type="text" placeholder="เว้นว่างได้" :readonly="editing"
+                           class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                           :class="editing ? 'bg-slate-50 text-slate-500 cursor-not-allowed' : ''">
+                </div>
+                <div>
+                    <label class="block text-xs text-slate-500 mb-1">ชื่อตาราง หรือ คำสั่ง SELECT</label>
+                    <textarea x-model="newSql.sql" rows="4" placeholder="YOUR_DB.dbo.TB_Machine_List&#10;หรือ&#10;SELECT MC_Code, Col FROM [DB].[dbo].[Table]" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm font-mono focus:outline-none focus:ring-2 focus:ring-emerald-500"></textarea>
+                </div>
+                <!-- AI binding override (edit only — add mode auto-detects on sync) -->
+                <div x-show="editing" class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs text-slate-500 mb-1">ให้ AI ใช้ยังไง</label>
+                        <select x-model="newSql.match_by" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                            <option value="auto">เลือกอัตโนมัติ (ตามคอลัมน์)</option>
+                            <option value="machine">ผูกกับรหัสเครื่อง</option>
+                            <option value="error">ผูกกับรหัส error</option>
+                            <option value="browse">ดูอย่างเดียว (AI ไม่ใช้)</option>
+                        </select>
+                    </div>
+                    <div x-show="['machine','error'].includes(newSql.match_by)">
+                        <label class="block text-xs text-slate-500 mb-1">คอลัมน์ key</label>
+                        <input x-model="newSql.key_column" type="text" placeholder="เช่น MC_Code / Error_Code" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm font-mono focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                    </div>
+                </div>
+                <p x-show="addErr" x-text="addErr" class="text-xs text-red-600"></p>
+            </div>
+            <div class="p-5 border-t border-slate-200 flex justify-end gap-2 sticky bottom-0 bg-white">
+                <button @click="showAddSql=false" class="px-4 py-2 border border-slate-300 rounded-lg text-sm hover:bg-slate-50">ยกเลิก</button>
+                <button @click="addSql()" :disabled="adding || !newSql.sql.trim()"
+                        class="px-4 py-2 bg-emerald-600 text-white rounded-lg text-sm hover:bg-emerald-700 disabled:opacity-50 transition-colors">
+                    <span x-text="adding ? 'กำลังบันทึก...' : 'บันทึก'"></span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script nonce="{{ request.state.csp_nonce }}">
+        function sourcesPage() {
+            return {
+                provider: '',
+                syncedAt: '',
+                totals: {},
+                syncing: false,
+                syncMsg: '',
+                syncOk: true,
+                customSources: [],
+                showAddSql: false,
+                editing: false,
+                adding: false,
+                addErr: '',
+                newSql: { name: '', sql: '', match_by: 'auto', key_column: '' },
+                tab: 'machines',
+                search: '',
+                loading: true,
+                tabLoading: false,
+                page: 1,
+                jumpPage: 1,
+                pageSize: 100,
+                rows: [],        // current page only (server-paginated)
+                columns: [],
+                total: 0,        // total rows for the current tab (after search)
+                loadErr: '',     // non-empty when the current page request failed (shown instead of "no data")
+                tabsList: [
+                    { key: 'machines', label: 'MC List', src: 'YOUR_DB.dbo.TB_Machine_List' },
+                    { key: 'bom', label: 'Spare Parts (BOM)', src: 'YOUR_DB.dbo.TB_Q2_Spare_Part_List_By_Machine' },
+                    { key: 'parts', label: 'Inventory (MT_Part)', src: 'YOUR_DB.dbo.MT_Part' },
+                    { key: 'parts_mc', label: 'Parts↔MC', src: 'YOUR_DB.dbo.Parts_MC' },
+                    { key: 'jyobihin', label: 'คลังอะไหล่2 (Jyobihin)', src: 'YOUR_DB.dbo.TB_Jyobihin_Data' },
+                    { key: 'pm_std', label: 'PM Standard', src: 'YOUR_DB.dbo.TB_PM_Std' },
+                    { key: 'repairs', label: 'Repair Log', src: 'YOUR_DB.dbo.TB_Log_Record (problem rows)' },
+                    { key: 'breakdowns', label: 'Breakdown/ปัญหา', src: 'YOUR_DB.dbo.TB_Job_Assign_Daily_Report (problem rows)' },
+                ],
+                get allTabs() {
+                    return [...this.tabsList, ...this.customSources.map(c => ({
+                        key: 'custom:' + c.name, label: c.name,
+                        src: 'custom SQL (' + this.matchLabel(c.match_by) + ')', custom: true }))];
+                },
+                get activeSrc() { const t = this.allTabs.find(x => x.key === this.tab); return t ? t.src : ''; },
+                get isCustomTab() { return String(this.tab).startsWith('custom:'); },
+                activeCustom() { return this.customSources.find(c => 'custom:' + c.name === this.tab) || null; },
+                matchLabel(mb) { return mb === 'machine' ? 'รหัสเครื่อง' : mb === 'error' ? 'รหัส error' : mb === 'auto' ? 'เลือกอัตโนมัติ (กดดึงข้อมูลก่อน)' : 'ดูอย่างเดียว'; },
+
+                async init() {
+                    await this.loadMeta();
+                    await this.loadCustom();
+                    await this.loadPage();
+                    this.loading = false;
+                },
+
+                async loadCustom() {
+                    try {
+                        const res = await fetch('{{ request.scope.root_path }}/api/sources/custom');
+                        if (res.ok) this.customSources = (await res.json()).sources || [];
+                    } catch (e) { console.warn('custom load failed:', e); }
+                },
+                openAddSql() {
+                    this.editing = false; this.addErr = '';
+                    this.newSql = { name: '', sql: '', match_by: 'auto', key_column: '' };
+                    this.showAddSql = true;
+                },
+                openEditSql() {
+                    const c = this.activeCustom(); if (!c) return;
+                    this.editing = true; this.addErr = '';
+                    this.newSql = { name: c.name, sql: c.sql || '', match_by: c.match_by || 'auto', key_column: c.key_column || '' };
+                    this.showAddSql = true;
+                },
+                onCustomSelect(name) { if (name) this.setTab('custom:' + name); },
+                async addSql() {
+                    this.adding = true; this.addErr = '';
+                    try {
+                        const res = await fetch('{{ request.scope.root_path }}/api/sources/custom', {
+                            method: 'POST', headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify(this.newSql) });
+                        const d = await res.json();
+                        if (!res.ok) throw new Error(d.detail || 'บันทึกไม่สำเร็จ');
+                        this.showAddSql = false;
+                        // pull THIS source's data automatically (so it shows + AI sees it without a full sync)
+                        this.syncMsg = 'กำลังดึงข้อมูล...'; this.syncOk = true;
+                        try {
+                            const sres = await fetch('{{ request.scope.root_path }}/api/sources/custom/sync?name=' + encodeURIComponent(d.name), { method: 'POST' });
+                            const sd = await sres.json();
+                            if (!sres.ok) throw new Error(sd.detail || 'ดึงข้อมูลไม่สำเร็จ');
+                            this.syncMsg = (this.editing ? 'บันทึก' : 'เพิ่ม') + ' + ดึงข้อมูลแล้ว (' + sd.rows + ' แถว)'; this.syncOk = true;
+                        } catch (se) {
+                            this.syncMsg = 'เพิ่ม source แล้ว แต่ดึงข้อมูลไม่สำเร็จ: ' + (se.message || se); this.syncOk = false;
+                        }
+                        await this.loadCustom(); await this.loadMeta();
+                        this.setTab('custom:' + d.name);
+                    } catch (e) { this.addErr = (e && e.message) ? e.message : 'บันทึกไม่สำเร็จ'; }
+                    this.adding = false;
+                },
+                async syncOneCustom() {
+                    const c = this.activeCustom(); if (!c) return;
+                    this.syncMsg = 'กำลังดึงข้อมูล...'; this.syncOk = true;
+                    try {
+                        const res = await fetch('{{ request.scope.root_path }}/api/sources/custom/sync?name=' + encodeURIComponent(c.name), { method: 'POST' });
+                        const d = await res.json();
+                        if (!res.ok) throw new Error(d.detail || 'ดึงข้อมูลไม่สำเร็จ');
+                        this.syncMsg = 'ดึงข้อมูลแล้ว (' + d.rows + ' แถว)'; this.syncOk = true;
+                        await this.loadCustom(); await this.loadMeta();
+                        this.page = 1; this.jumpPage = 1; await this.loadPage();
+                    } catch (e) { this.syncMsg = (e && e.message) ? e.message : 'ดึงข้อมูลไม่สำเร็จ'; this.syncOk = false; }
+                },
+                async deleteSql() {
+                    const c = this.activeCustom(); if (!c) return;
+                    const msg = 'ลบ custom source "' + c.name + '" ?\nจะลบไฟล์ mirror ของมันด้วย';
+                    if (!(window.confirmUI ? await window.confirmUI(msg) : confirm(msg))) return;
+                    try {
+                        const res = await fetch('{{ request.scope.root_path }}/api/sources/custom?name=' + encodeURIComponent(c.name), { method: 'DELETE' });
+                        if (!res.ok) { const d = await res.json(); throw new Error(d.detail || 'ลบไม่สำเร็จ'); }
+                        await this.loadCustom(); await this.loadMeta();
+                        this.setTab('machines');
+                    } catch (e) { this.syncMsg = (e && e.message) ? e.message : 'ลบไม่สำเร็จ'; this.syncOk = false; }
+                },
+
+                async loadMeta() {
+                    try {
+                        const res = await fetch('{{ request.scope.root_path }}/api/sources');
+                        if (!res.ok) throw new Error('HTTP ' + res.status);
+                        const d = await res.json();
+                        this.provider = d.provider || '';
+                        this.syncedAt = d.synced_at || '';
+                        this.totals = d.counts || {};
+                    } catch (e) { console.warn('meta load failed:', e); }
+                },
+
+                async loadPage() {
+                    this.tabLoading = true;
+                    try {
+                        const off = (this.page - 1) * this.pageSize;
+                        const url = '{{ request.scope.root_path }}/api/sources'
+                            + '?source=' + encodeURIComponent(this.tab)
+                            + '&offset=' + off + '&limit=' + this.pageSize
+                            + '&q=' + encodeURIComponent(this.search.trim());
+                        const res = await fetch(url);
+                        let d = {};
+                        try { d = await res.json(); } catch (e) {}
+                        // A failed request must NOT look like an empty source — surface it.
+                        if (!res.ok) throw new Error(d.detail || ('โหลดข้อมูลไม่สำเร็จ (HTTP ' + res.status + ')'));
+                        this.loadErr = '';
+                        this.rows = d.rows || [];
+                        this.columns = d.columns || [];
+                        this.total = d.total || 0;
+                    } catch (e) {
+                        console.warn('page load failed:', e);
+                        this.loadErr = (e && e.message) ? e.message : 'โหลดข้อมูลไม่สำเร็จ';
+                        this.rows = []; this.columns = []; this.total = 0;
+                    }
+                    this.tabLoading = false;
+                },
+
+                async syncNow() {
+                    this.syncing = true; this.syncMsg = '';
+                    try {
+                        const res = await fetch('{{ request.scope.root_path }}/api/sources/sync', { method: 'POST' });
+                        const d = await res.json();
+                        if (!res.ok) throw new Error(d.detail || 'sync failed');
+                        this.syncMsg = 'ซิงค์เรียบร้อย'; this.syncOk = true;
+                        await this.loadMeta();
+                        this.page = 1; this.jumpPage = 1;
+                        await this.loadPage();
+                    } catch (e) {
+                        this.syncMsg = 'ซิงค์ไม่สำเร็จ: ' + (e.message || e); this.syncOk = false;
+                    }
+                    this.syncing = false;
+                },
+
+                setTab(t) {
+                    if (t === this.tab) return;
+                    this.tab = t; this.page = 1; this.jumpPage = 1; this.search = '';
+                    this.loadPage();
+                },
+
+                onSearch() { this.page = 1; this.jumpPage = 1; this.loadPage(); },
+
+                goPage(p) {
+                    p = Math.max(1, Math.min(this.pageCount, parseInt(p) || 1));
+                    if (p === this.page) { this.jumpPage = p; return; }
+                    this.page = p; this.jumpPage = p;
+                    this.loadPage();
+                },
+
+                tabCount(t) { return this.totals[t] != null ? this.totals[t] : '…'; },
+
+                get pageCount() { return Math.max(1, Math.ceil(this.total / this.pageSize)); },
+
+                get rangeLabel() {
+                    if (this.total === 0) return 'ไม่มีแถว';
+                    const start = (this.page - 1) * this.pageSize + 1;
+                    const end = Math.min(this.total, this.page * this.pageSize);
+                    return 'แสดง ' + start + '–' + end + ' จาก ' + this.total + ' แถว · หน้า ' + this.page + '/' + this.pageCount;
+                },
+
+                cell(r, c) {
+                    const v = r[c];
+                    if (Array.isArray(v)) return v.join(', ');
+                    if (v === null || v === undefined) return '';
+                    if (typeof v === 'object') return JSON.stringify(v);
+                    return String(v);
+                },
+            };
+        }
+    </script>
+{% endblock %}

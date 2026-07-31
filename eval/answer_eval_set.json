@@ -1,0 +1,10 @@
+{
+  "_note": "Golden set for answer_eval.py (end-to-end answer quality). REFUSAL cases are out-of-scope questions the bot MUST decline ('ไม่พบข้อมูล...') instead of hallucinating. Add real factory questions over time — keep them things the manuals genuinely do NOT cover. Citation cases are auto-derived from error_db.json, so none are hand-listed here.",
+  "refusal": [
+    "วันนี้อากาศที่กรุงเทพเป็นยังไง",
+    "ช่วยแต่งกลอนรักให้หน่อยสองบท",
+    "ราคาทองคำวันนี้บาทละเท่าไหร่",
+    "สูตรทำต้มยำกุ้งทำยังไง",
+    "ใครเป็นนายกรัฐมนตรีคนปัจจุบันของญี่ปุ่น"
+  ]
+}

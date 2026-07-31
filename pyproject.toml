@@ -1,0 +1,55 @@
+# Tooling config for MtnBot. Lint (ruff) + type-check (mypy) gates.
+# Intentionally bug-focused, not style-policing: the codebase favours long,
+# explanatory comments/lines, so whitespace/line-length rules are NOT enabled —
+# only rules that catch real defects (undefined names, unused imports, mutable
+# default args, == None, etc.).
+
+[tool.ruff]
+target-version = "py312"
+# Vendored / generated / data dirs are not ours to lint.
+extend-exclude = [".venv", "backups", "db", "db_local", "data", "static", "manual", "logs"]
+
+[tool.ruff.lint]
+# Defect-focused, not style-policing:
+#   E9  syntax / IO errors
+#   F   pyflakes — unused imports, undefined names, redefinitions, bad f-strings
+#   B   flake8-bugbear — mutable default args, unused loop vars, zip-strict, …
+# Deliberately NOT enabled: E4/E7 (mid-file imports are intentional here for
+# app-init ordering; semicolons/ambiguous-names are cosmetic).
+select = ["E9", "F", "B"]
+ignore = [
+    # FastAPI deliberately uses callables (File()/Form()/Depends()) as arg defaults.
+    "B008",
+    # `raise X` inside `except` already chains the cause via __context__; `from e`
+    # only changes traceback wording, so this is cosmetic, not a defect.
+    "B904",
+]
+
+[tool.mypy]
+python_version = "3.12"
+# agents/ is an implicit namespace package (no __init__.py); tell mypy to resolve
+# modules from the project root so it doesn't see the file under two names.
+explicit_package_bases = true
+namespace_packages = true
+mypy_path = "."
+# Incremental adoption: type-check the listed modules, but only REPORT errors in
+# them (imported engines/* are analysed for types, their own errors stay silent
+# until they're added to `files`).
+follow_imports = "silent"
+# Third-party libs (chromadb, langchain, openai, fitz, pyodbc…) ship no stubs;
+# don't fail on their missing types — we're type-checking OUR code.
+ignore_missing_imports = true
+no_implicit_optional = true
+warn_unused_ignores = true
+warn_redundant_casts = true
+# Gate covers the leaf utilities, the LLM client, config, the chat-pipeline
+# service + agent, the FastAPI entrypoint (run_web) and every JSON-API router —
+# i.e. the whole request path plus the reused engines. Widen further as the
+# remaining engines get typed.
+files = [
+    "utils", "config.py", "services", "agents/maintenance_agent.py",
+    "run_web.py", "routers",
+    # all the major engines are now under the gate:
+    "engines/llm_client.py", "engines/data_sources", "engines/cross_ref.py",
+    "engines/rag_engine.py", "engines/document_processor", "engines/error_table",
+]

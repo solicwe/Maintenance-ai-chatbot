@@ -1,0 +1,26 @@
+openai==2.41.1
+langchain==1.3.9
+langchain-openai==1.3.2
+langchain-community==0.4.2
+chromadb==1.5.9
+langchain-chroma==1.1.0
+pymupdf==1.27.2.3
+pypdf==6.13.2
+tqdm==4.68.2
+fastapi==0.136.3
+uvicorn==0.49.0
+jinja2==3.1.6
+python-multipart==0.0.32
+itsdangerous==2.2.0
+openpyxl==3.1.5
+xlrd==2.0.2
+httpx==0.28.1
+pillow==12.2.0
+numpy==2.4.6
+# pyodbc: read-only SQL Server sync (engines/source_sync.py, sources.provider=mssql).
+# Also needs a Microsoft "ODBC Driver for SQL Server" on the host OS — the installed
+# version MUST match config.json sources.mssql.driver (currently "ODBC Driver 17").
+pyodbc==5.3.0
+# python-dotenv: load a local .env file for env vars (optional but recommended on
+# the server — see .env.example / DEPLOY.md). The app no-ops if it's missing.
+python-dotenv==1.2.2

@@ -1,0 +1,49 @@
+# Secrets & live config (copy config.example.json → config.json and edit)
+config.json
+config.json.bak*
+.tmp-cfg-*.json
+.env
+*.env
+!.env.example
+certs/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# Data / generated stores (often large or sensitive)
+db/
+db_local/
+logs/
+data/*
+manual/
+manual_legacy/
+Documents/
+backups/
+
+# ...but keep the seed files so a fresh clone boots
+!data/diagrams/
+!data/machines.json
+!data/master_data.json
+!data/knowledge_graph.json
+!data/troubleshooting_rules.json
+
+# Node
+node_modules/
+
+# OS
+Thumbs.db
+.DS_Store
+cloudflared.exe
+start_remote.bat
+
+# Coverage / tooling caches
+.coverage
+.coverage.*
+htmlcov/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/

@@ -1,0 +1,282 @@
+{% extends "_base.html" %}
+{% block title %}จัดการ Feedback — Hozenjung AI{% endblock %}
+{% block page_title %}ความคิดเห็น (Feedback){% endblock %}
+{% block page_subtitle %}จัดการ Feedback จากผู้ใช้และดูสถิติ{% endblock %}
+{% block body_attrs %} x-data="feedbackPage()" x-cloak{% endblock %}
+{% block content %}
+
+    <div class="max-w-5xl mx-auto space-y-5">
+
+        <!-- Overview — professional satisfaction summary; click a row to drill into 👍 / 👎 -->
+        <div x-show="!loading && ratedTotal > 0" class="app-card p-5 sm:p-7 fade-in">
+            <div class="flex items-start justify-between mb-6">
+                <div>
+                    <h2 class="text-[15px] font-bold text-gray-800 tracking-tight">ความพึงพอใจของผู้ใช้</h2>
+                    <p class="text-xs text-gray-400 mt-1">สัดส่วนคำตอบที่ผู้ใช้ระบุว่ามีประโยชน์</p>
+                </div>
+                <span class="shrink-0 text-xs font-medium text-gray-500 bg-gray-50 border border-gray-200 rounded-full px-3 py-1" x-text="ratedTotal + ' รายการ'"></span>
+            </div>
+
+            <div class="flex flex-col sm:flex-row items-center gap-7 sm:gap-12">
+                <!-- donut -->
+                <div class="relative shrink-0" style="width:144px;height:144px">
+                    <svg viewBox="0 0 120 120" style="width:144px;height:144px">
+                        <defs>
+                            <linearGradient id="fbGrad" x1="0" y1="0" x2="1" y2="1">
+                                <stop offset="0%" stop-color="#34d399"></stop>
+                                <stop offset="100%" stop-color="#059669"></stop>
+                            </linearGradient>
+                        </defs>
+                        <circle cx="60" cy="60" r="52" fill="none" stroke="#eef2f6" stroke-width="13"></circle>
+                        <circle cx="60" cy="60" r="52" fill="none" stroke="url(#fbGrad)" stroke-width="13" stroke-linecap="round"
+                                :stroke-dasharray="helpfulDash" transform="rotate(-90 60 60)"
+                                style="transition:stroke-dasharray .6s ease"></circle>
+                    </svg>
+                    <div class="absolute inset-0 flex flex-col items-center justify-center">
+                        <span class="font-extrabold text-gray-800 leading-none tracking-tight" style="font-size:34px;font-variant-numeric:tabular-nums" x-text="helpfulPct + '%'"></span>
+                        <span class="text-[11px] font-semibold text-emerald-600 mt-1.5">พึงพอใจ</span>
+                    </div>
+                </div>
+
+                <!-- right: proportion bar + clean clickable legend rows -->
+                <div class="flex-1 w-full" style="min-width:240px">
+                    <div class="flex w-full rounded-full overflow-hidden mb-6" style="height:8px;background:#eef2f6">
+                        <div :style="{ width: helpfulPct + '%', background: '#10b981', transition: 'width .6s ease' }"></div>
+                        <div :style="{ width: (100 - helpfulPct) + '%', background: '#f43f5e', transition: 'width .6s ease' }"></div>
+                    </div>
+
+                    <button @click="ratingFilter = ratingFilter==='up' ? '' : 'up'; fbPage = 1"
+                            class="w-full flex items-center justify-between py-3 px-2 rounded-lg border-b border-gray-100 transition-colors hover:bg-gray-50"
+                            :style="ratingFilter==='up' ? 'background:#ecfdf5' : ''">
+                        <span class="flex items-center gap-3 text-sm font-medium text-gray-700"><span class="rounded-full shrink-0" style="width:10px;height:10px;background:#10b981"></span> มีประโยชน์</span>
+                        <span class="flex items-baseline gap-3">
+                            <span class="text-lg font-bold text-gray-800" style="font-variant-numeric:tabular-nums" x-text="upCount"></span>
+                            <span class="text-xs text-gray-400 text-right" style="width:38px;font-variant-numeric:tabular-nums" x-text="helpfulPct + '%'"></span>
+                        </span>
+                    </button>
+                    <button @click="ratingFilter = ratingFilter==='down' ? '' : 'down'; fbPage = 1"
+                            class="w-full flex items-center justify-between py-3 px-2 rounded-lg transition-colors hover:bg-gray-50"
+                            :style="ratingFilter==='down' ? 'background:#fff1f2' : ''">
+                        <span class="flex items-center gap-3 text-sm font-medium text-gray-700"><span class="rounded-full shrink-0" style="width:10px;height:10px;background:#f43f5e"></span> ไม่มีประโยชน์</span>
+                        <span class="flex items-baseline gap-3">
+                            <span class="text-lg font-bold text-gray-800" style="font-variant-numeric:tabular-nums" x-text="downCount"></span>
+                            <span class="text-xs text-gray-400 text-right" style="width:38px;font-variant-numeric:tabular-nums" x-text="(100 - helpfulPct) + '%'"></span>
+                        </span>
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Summary + search -->
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div class="flex items-center gap-1.5 text-sm">
+                <button @click="ratingFilter = ''; fbPage = 1" title="แสดงทั้งหมด"
+                        class="px-2.5 py-1 rounded-lg border transition-colors"
+                        :class="ratingFilter === '' ? 'bg-gray-800 text-white border-gray-800' : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50'">
+                    ทั้งหมด <strong x-text="items.length"></strong>
+                </button>
+                <button @click="ratingFilter = ratingFilter === 'up' ? '' : 'up'; fbPage = 1" title="กรองเฉพาะมีประโยชน์"
+                        class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border transition-colors"
+                        :class="ratingFilter === 'up' ? 'bg-green-600 text-white border-green-600' : 'bg-white text-green-700 border-green-200 hover:bg-green-50'">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 10h4.764a2 2 0 011.789 2.894l-3.5 7A2 2 0 0115.263 21h-4.017c-.163 0-.326-.02-.485-.06L7 20m7-10V5a2 2 0 00-2-2h-.095c-.5 0-.905.405-.905.905 0 .714-.211 1.412-.608 2.006L7 11v9m7-10h-2M7 20H5a2 2 0 01-2-2v-6a2 2 0 012-2h2.5"></path></svg>
+                    <strong x-text="countBy('up')"></strong>
+                </button>
+                <button @click="ratingFilter = ratingFilter === 'down' ? '' : 'down'; fbPage = 1" title="กรองเฉพาะไม่มีประโยชน์"
+                        class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border transition-colors"
+                        :class="ratingFilter === 'down' ? 'bg-red-600 text-white border-red-600' : 'bg-white text-red-600 border-red-200 hover:bg-red-50'">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 14H5.236a2 2 0 01-1.789-2.894l3.5-7A2 2 0 017.737 3h4.017c.163 0 .326.02.485.06L17 4m-7 10v5a2 2 0 002 2h.095c.5 0 .905-.405.905-.905 0-.714.211-1.412.608-2.006L17 13V4m-7 10h2m5-10h2a2 2 0 012 2v6a2 2 0 01-2 2h-2.5"></path></svg>
+                    <strong x-text="countBy('down')"></strong>
+                </button>
+            </div>
+            <input type="text" x-model="search" @input="fbPage = 1" placeholder="ค้นหาคำถาม / ความคิดเห็น..."
+                   class="w-full sm:w-72 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500">
+        </div>
+
+
+        <!-- Loading / empty -->
+        <div x-show="loading" class="text-center py-12 text-gray-500">กำลังโหลด...</div>
+        <div x-show="!loading && filtered.length === 0" class="text-center py-12 text-gray-400">
+            ยังไม่มี feedback
+        </div>
+
+        <!-- List -->
+        <div class="space-y-3" x-show="!loading">
+            <template x-for="f in paged" :key="f.id">
+                <div class="app-card p-4 fade-in">
+                    <div class="flex items-start justify-between gap-3">
+                        <div class="min-w-0 flex-1">
+                            <div class="flex items-center gap-2 mb-1">
+                                <span class="inline-flex items-center gap-1 px-2 py-0.5 text-xs rounded-full"
+                                      :class="f.rating === 'up' ? 'bg-green-100 text-green-700' : f.rating === 'down' ? 'bg-red-100 text-red-700' : 'bg-gray-100 text-gray-500'">
+                                    <svg x-show="f.rating==='up'" class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 10h4.764a2 2 0 011.789 2.894l-3.5 7A2 2 0 0115.263 21h-4.017c-.163 0-.326-.02-.485-.06L7 20m7-10V5a2 2 0 00-2-2h-.095c-.5 0-.905.405-.905.905 0 .714-.211 1.412-.608 2.006L7 11v9m7-10h-2M7 20H5a2 2 0 01-2-2v-6a2 2 0 012-2h2.5"></path></svg>
+                                    <svg x-show="f.rating==='down'" class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 14H5.236a2 2 0 01-1.789-2.894l3.5-7A2 2 0 017.737 3h4.017c.163 0 .326.02.485.06L17 4m-7 10v5a2 2 0 002 2h.095c.5 0 .905-.405.905-.905 0-.714.211-1.412.608-2.006L17 13V4m-7 10h2m5-10h2a2 2 0 012 2v6a2 2 0 01-2 2h-2.5"></path></svg>
+                                    <span x-text="f.rating === 'up' ? 'มีประโยชน์' : f.rating === 'down' ? 'ไม่มีประโยชน์' : 'ไม่ระบุ'"></span>
+                                </span>
+                                <span class="text-xs text-gray-400" x-text="f.time"></span>
+                            </div>
+                            <p class="text-sm font-medium text-gray-800 break-words">
+                                <span class="text-gray-400">คำถาม:</span> <span x-text="f.question || '—'"></span>
+                            </p>
+                            <p class="text-xs text-gray-500 mt-1 break-words" x-show="f.comment">
+                                <span class="text-gray-400">ความเห็น:</span> <span x-text="f.comment"></span>
+                            </p>
+                            <button class="inline-flex items-center gap-1 text-xs text-indigo-600 hover:text-indigo-800 mt-1.5" @click="f._open = !f._open">
+                                <svg class="w-3.5 h-3.5 transition-transform duration-200" :class="f._open ? 'rotate-90' : ''" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path></svg>
+                                <span x-text="f._open ? 'ซ่อนคำตอบของ AI' : 'ดูคำตอบของ AI'"></span>
+                            </button>
+                            <div x-show="f._open" class="mt-2 text-xs text-gray-600 bg-gray-50 border border-gray-200 rounded p-2 whitespace-pre-wrap break-words max-h-48 overflow-y-auto" x-text="f.answer || '—'"></div>
+                        </div>
+                        <div class="flex flex-col gap-1.5 shrink-0">
+                            <button @click="startEdit(f)" class="px-2.5 py-1 text-xs text-indigo-600 border border-indigo-200 rounded-lg hover:bg-indigo-50 transition-colors">แก้ไข</button>
+                            <button @click="remove(f)" class="px-2.5 py-1 text-xs text-red-600 border border-red-200 rounded-lg hover:bg-red-50 transition-colors">ลบ</button>
+                        </div>
+                    </div>
+                </div>
+            </template>
+        </div>
+
+        <!-- Pagination (client-side — bounds the DOM as feedback grows) -->
+        <div x-show="!loading && fbPageCount > 1" class="flex items-center justify-center gap-2 text-sm">
+            <button @click="fbPage = Math.max(1, fbPage - 1)" :disabled="fbPage <= 1"
+                    class="px-3 py-1.5 border border-gray-300 rounded-lg hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed">ก่อนหน้า</button>
+            <span class="text-gray-500" x-text="'หน้า ' + Math.min(fbPage, fbPageCount) + ' / ' + fbPageCount"></span>
+            <button @click="fbPage = Math.min(fbPageCount, fbPage + 1)" :disabled="fbPage >= fbPageCount"
+                    class="px-3 py-1.5 border border-gray-300 rounded-lg hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed">ถัดไป</button>
+        </div>
+    </div>
+
+    <!-- Edit modal -->
+    <div x-show="editing" x-cloak class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4"
+         role="dialog" aria-modal="true" aria-label="แก้ไข Feedback" @keydown.escape.window="editing = null"
+         x-effect="manageTrap(editing, $el)"
+         @click.self="editing = null">
+        <div class="bg-white rounded-2xl border border-slate-200 shadow-xl w-full max-w-lg p-5 fade-in" x-show="editing">
+            <h3 class="text-lg font-semibold text-gray-800 mb-4">แก้ไข Feedback</h3>
+            <template x-if="editing">
+                <div>
+                    <p class="text-xs text-gray-400 mb-1">คำถาม</p>
+                    <p class="text-sm text-gray-700 mb-4 break-words" x-text="editing.question || '—'"></p>
+
+                    <label class="block text-sm font-medium text-gray-700 mb-1">คะแนน</label>
+                    <div class="inline-flex rounded-lg border border-gray-200 overflow-hidden text-sm mb-4">
+                        <button @click="editRating = 'up'" :class="editRating === 'up' ? 'bg-green-600 text-white' : 'bg-white text-gray-600'" class="px-3 py-1.5">มีประโยชน์</button>
+                        <button @click="editRating = 'down'" :class="editRating === 'down' ? 'bg-red-600 text-white' : 'bg-white text-gray-600'" class="px-3 py-1.5 border-l border-gray-200">ไม่มีประโยชน์</button>
+                        <button @click="editRating = ''" :class="editRating === '' ? 'bg-gray-500 text-white' : 'bg-white text-gray-600'" class="px-3 py-1.5 border-l border-gray-200">ไม่ระบุ</button>
+                    </div>
+
+                    <label class="block text-sm font-medium text-gray-700 mb-1">ความคิดเห็น</label>
+                    <textarea x-model="editComment" rows="4"
+                              class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
+                              placeholder="ความคิดเห็น / สิ่งที่อยากให้ AI ปรับปรุง"></textarea>
+
+                    <div class="flex justify-end gap-2 mt-5">
+                        <button @click="editing = null" class="px-4 py-2 text-sm text-gray-600 hover:bg-gray-100 rounded-lg">ยกเลิก</button>
+                        <button @click="saveEdit()" :disabled="savingEdit"
+                                class="px-4 py-2 text-sm bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 disabled:opacity-50">
+                            <span x-text="savingEdit ? 'กำลังบันทึก...' : 'บันทึก'"></span>
+                        </button>
+                    </div>
+                </div>
+            </template>
+        </div>
+    </div>
+
+    <script nonce="{{ request.state.csp_nonce }}">
+        function feedbackPage() {
+            return {
+                items: [],
+                loading: true,
+                search: '',
+                ratingFilter: '',   // '' | 'up' | 'down' — quick filter from the summary counts
+                fbPage: 1,
+                fbPageSize: 25,
+                editing: null,
+                editRating: '',
+                editComment: '',
+                savingEdit: false,
+
+                get filtered() {
+                    const q = this.search.trim().toLowerCase();
+                    let list = this.ratingFilter ? this.items.filter(f => f.rating === this.ratingFilter) : this.items;
+                    if (!q) return list;
+                    return list.filter(f =>
+                        (f.question || '').toLowerCase().includes(q) ||
+                        (f.comment || '').toLowerCase().includes(q) ||
+                        (f.answer || '').toLowerCase().includes(q));
+                },
+
+                // Current page of the filtered list. Pure (no state mutation): the page
+                // is clamped for the slice; search/filter handlers reset fbPage to 1.
+                get fbPageCount() { return Math.max(1, Math.ceil(this.filtered.length / this.fbPageSize)); },
+                get paged() {
+                    const page = Math.min(this.fbPage, this.fbPageCount);
+                    const start = (page - 1) * this.fbPageSize;
+                    return this.filtered.slice(start, start + this.fbPageSize);
+                },
+
+                countBy(rating) { return this.items.filter(f => f.rating === rating).length; },
+
+                // ── Overview chart (donut + % helpful) — computed from the loaded list ──
+                get upCount() { return this.countBy('up'); },
+                get downCount() { return this.countBy('down'); },
+                get ratedTotal() { return this.upCount + this.downCount; },   // unrated excluded
+                get helpfulPct() { return this.ratedTotal ? Math.round(this.upCount * 100 / this.ratedTotal) : 0; },
+                // donut: single green arc on a track (r=52 → circumference ≈ 326.7)
+                get helpfulDash() { const C = 2 * Math.PI * 52; const l = (this.helpfulPct / 100) * C; return l + ' ' + C; },
+
+                async init() { await this.load(); },
+
+                async load() {
+                    this.loading = true;
+                    try {
+                        const res = await fetch('{{ request.scope.root_path }}/api/feedback/list');
+                        const data = await res.json();
+                        this.items = (data.items || []).map(f => ({ ...f, _open: false }));
+                    } catch (e) {
+                        window.showToast('โหลดข้อมูลไม่สำเร็จ', 'error');
+                    }
+                    this.loading = false;
+                },
+
+                startEdit(f) {
+                    this.editing = f;
+                    this.editRating = f.rating || '';
+                    this.editComment = f.comment || '';
+                },
+
+                async saveEdit() {
+                    if (!this.editing) return;
+                    this.savingEdit = true;
+                    try {
+                        const res = await fetch('{{ request.scope.root_path }}/api/feedback/' + encodeURIComponent(this.editing.id), {
+                            method: 'PUT', headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ rating: this.editRating, comment: this.editComment })
+                        });
+                        const data = await res.json();
+                        if (!res.ok) throw new Error(data.detail || 'error');
+                        this.editing.rating = this.editRating;
+                        this.editing.comment = this.editComment;
+                        window.showToast(data.message || 'แก้ไขเรียบร้อย', 'success');
+                        this.editing = null;
+                    } catch (e) {
+                        window.showToast('แก้ไขไม่สำเร็จ', 'error');
+                    }
+                    this.savingEdit = false;
+                },
+
+                async remove(f) {
+                    if (!await window.confirmUI('ลบ feedback รายการนี้?')) return;
+                    try {
+                        const res = await fetch('{{ request.scope.root_path }}/api/feedback/' + encodeURIComponent(f.id), { method: 'DELETE' });
+                        const data = await res.json();
+                        if (!res.ok) throw new Error(data.detail || 'error');
+                        this.items = this.items.filter(x => x.id !== f.id);
+                        window.showToast(data.message || 'ลบเรียบร้อย', 'success');
+                    } catch (e) {
+                        window.showToast('ลบไม่สำเร็จ', 'error');
+                    }
+                }
+            }
+        }
+    </script>
+{% endblock %}

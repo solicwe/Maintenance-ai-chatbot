@@ -1,0 +1,15 @@
+{
+  "robot_not_moving": {
+    "keywords": [
+      "robot not moving",
+      "robot stop",
+      "ไม่ขยับ"
+    ],
+    "questions": [
+      "Servo ON อยู่หรือไม่?",
+      "Emergency Stop ถูกกดอยู่หรือไม่?",
+      "Controller มี alarm หรือไม่?"
+    ],
+    "root": "Servo disabled or E-Stop active"
+  }
+}

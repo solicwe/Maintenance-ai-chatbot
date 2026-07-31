@@ -1,0 +1,107 @@
+{% extends "_base.html" %}
+{% block title %}เข้าสู่ระบบ — Hozenjung AI{% endblock %}
+{# หน้า public: ไม่มี Alpine, ไม่มี sidebar/top bar #}
+{% block alpine %}{% endblock %}
+{% block head_extra %}
+    <style>
+        /* Hide the browser-native password reveal (Edge/IE ::-ms-reveal) so only
+           the custom eye toggle on the right remains — avoids two reveal icons. */
+        input[type="password"]::-ms-reveal,
+        input[type="password"]::-ms-clear { display: none; }
+    </style>
+{% endblock %}
+{% block body_class %}bg-gradient-to-br from-slate-100 via-indigo-50 to-slate-50 min-h-screen{% endblock %}
+{% block nav %}{% endblock %}
+{% block topbar %}{% endblock %}
+{% block wrapper_attrs %}class="min-h-screen flex items-center justify-center px-4 py-8"{% endblock %}
+{% block main_class %}w-full max-w-sm{% endblock %}
+{% block content %}
+    <div class="w-full max-w-sm page-in">
+        <!-- Brand mark -->
+        <div class="text-center mb-6">
+            <div class="w-16 h-16 rounded-2xl bg-gradient-to-br from-indigo-100 to-blue-100 grid place-items-center mx-auto mb-4 shadow-lg shadow-indigo-500/15 ring-1 ring-white/60">
+                <img src="{{ request.scope.root_path }}/static/img/logo-bot.svg" alt="Hozenjung AI" class="w-14 h-14">
+            </div>
+            <h1 class="text-xl font-bold text-slate-800 tracking-tight">Hozenjung AI</h1>
+            <p class="text-[11px] font-semibold tracking-[0.25em] text-indigo-400 mt-0.5">PLATFORM</p>
+            <p class="text-sm text-slate-500 mt-2">ผู้ช่วยค้นหาความรู้สำหรับงานซ่อมบำรุง</p>
+        </div>
+
+        <form id="loginForm" class="app-card p-6 space-y-4">
+            <div>
+                <label class="block text-sm font-medium text-slate-700 mb-1">ชื่อผู้ใช้ (Username)</label>
+                <input id="username" type="text" autocomplete="username" required
+                       class="w-full px-3 py-2.5 border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none transition"
+                       placeholder="ชื่อผู้ใช้ของคุณ">
+            </div>
+            <div>
+                <label class="block text-sm font-medium text-slate-700 mb-1">รหัสผ่าน</label>
+                <div class="relative">
+                    <input id="password" type="password" autocomplete="current-password" required
+                           class="w-full px-3 pr-10 py-2.5 border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none transition"
+                           placeholder="ใส่รหัสผ่าน">
+                    <button type="button" id="togglePw" aria-label="แสดง/ซ่อนรหัสผ่าน"
+                            class="absolute inset-y-0 right-0 px-3 flex items-center text-slate-400 hover:text-slate-600">
+                        <svg id="eyeShow" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"></path></svg>
+                        <svg id="eyeHide" class="w-5 h-5 hidden" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l3.59 3.59m0 0A9.953 9.953 0 0112 5c4.478 0 8.268 2.943 9.543 7a10.025 10.025 0 01-4.132 5.411m0 0L21 21"></path></svg>
+                    </button>
+                </div>
+            </div>
+            <p id="error" class="text-sm text-red-600 hidden"></p>
+            <button type="submit" id="submitBtn"
+                    class="w-full py-2.5 bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-700 hover:to-blue-700 text-white font-medium rounded-xl transition-all disabled:opacity-60 shadow-sm shadow-indigo-500/20">
+                เข้าสู่ระบบ
+            </button>
+            <div class="flex items-center justify-center gap-2 pt-1 border-t border-slate-100 mt-1">
+                <img src="{{ request.scope.root_path }}/static/img/logo-bot.svg" alt="Logo"
+                     class="h-6 object-contain opacity-80 mt-3" onerror="this.style.display='none'">
+                <span class="text-[11px] text-slate-400 mt-3">Hozenjung AI</span>
+            </div>
+        </form>
+        <p class="text-center text-[11px] text-slate-400 mt-4">© Hozenjung AI</p>
+    </div>
+
+    <script nonce="{{ request.state.csp_nonce }}">
+        const ROOT = "{{ request.scope.root_path }}";
+        const form = document.getElementById('loginForm');
+        const errEl = document.getElementById('error');
+        const btn = document.getElementById('submitBtn');
+
+        // Show/hide password toggle
+        const pwInput = document.getElementById('password');
+        document.getElementById('togglePw').addEventListener('click', () => {
+            const show = pwInput.type === 'password';
+            pwInput.type = show ? 'text' : 'password';
+            document.getElementById('eyeShow').classList.toggle('hidden', show);
+            document.getElementById('eyeHide').classList.toggle('hidden', !show);
+            pwInput.focus();
+        });
+
+        form.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            errEl.classList.add('hidden');
+            btn.disabled = true;
+            btn.textContent = 'กำลังตรวจสอบ...';
+            try {
+                const resp = await fetch(ROOT + '/api/auth/login', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ username: document.getElementById('username').value, password: document.getElementById('password').value })
+                });
+                if (resp.ok) {
+                    window.location.href = ROOT + '/';
+                    return;
+                }
+                const data = await resp.json().catch(() => ({}));
+                errEl.textContent = data.detail || 'เข้าสู่ระบบไม่สำเร็จ';
+                errEl.classList.remove('hidden');
+            } catch (err) {
+                errEl.textContent = 'เชื่อมต่อไม่สำเร็จ กรุณาลองใหม่';
+                errEl.classList.remove('hidden');
+            } finally {
+                btn.disabled = false;
+                btn.textContent = 'เข้าสู่ระบบ';
+            }
+        });
+    </script>
+{% endblock %}

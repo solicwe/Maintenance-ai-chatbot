@@ -1,0 +1,217 @@
+{% extends "_base.html" %}
+{% block title %}หน้าหลัก — Hozenjung AI{% endblock %}
+{% block page_title %}Hozenjung AI Assistant{% endblock %}
+{% block page_subtitle %}ผู้ช่วยค้นหาความรู้สำหรับงานซ่อมบำรุง{% endblock %}
+{% block body_attrs %} x-data="homePage()" x-cloak{% endblock %}
+{% block content %}
+<div class="max-w-7xl mx-auto space-y-5">
+
+    <!-- ══ Stat cards (ข้อมูลจริงเท่าที่มี) ══════════════════════════════ -->
+    <div class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-4">
+        <div class="stat-card">
+            <div class="icon-chip bg-indigo-50 text-indigo-600">
+                <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.746 0 3.332.477 4.5 1.253v13C19.832 18.477 18.246 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"></path></svg>
+            </div>
+            <div class="min-w-0">
+                <p class="text-2xl font-bold text-slate-800 leading-none" x-text="manualCount">0</p>
+                <p class="text-sm text-slate-500 mt-1">Manual (เอกสาร)</p>
+            </div>
+        </div>
+        <div class="stat-card">
+            <div class="icon-chip bg-amber-50 text-amber-600">
+                <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path></svg>
+            </div>
+            <div class="min-w-0">
+                <p class="text-2xl font-bold text-slate-800 leading-none" x-text="(stats.error_codes||0).toLocaleString()">0</p>
+                <p class="text-sm text-slate-500 mt-1">Error Code (รายการ)</p>
+            </div>
+        </div>
+        <div class="stat-card">
+            <div class="icon-chip bg-emerald-50 text-emerald-600">
+                <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg>
+            </div>
+            <div class="min-w-0">
+                <p class="text-2xl font-bold text-slate-800 leading-none" x-text="(stats.error_table_rows||0).toLocaleString()">0</p>
+                <p class="text-sm text-slate-500 mt-1">Error Table (แถว)</p>
+            </div>
+        </div>
+        <div class="stat-card">
+            <div class="icon-chip bg-violet-50 text-violet-600">
+                <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4"></path></svg>
+            </div>
+            <div class="min-w-0">
+                <p class="text-2xl font-bold text-slate-800 leading-none" x-text="knowledgeCount">0</p>
+                <p class="text-sm text-slate-500 mt-1">Knowledge (เอกสาร)</p>
+            </div>
+        </div>
+        <div class="stat-card">
+            <div class="icon-chip shrink-0"
+                 :class="(stats.part_ya_unmapped||0) > 0 ? 'bg-rose-50 text-rose-600' : 'bg-green-50 text-green-600'">
+                <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"></path></svg>
+            </div>
+            <div class="min-w-0">
+                <p class="text-2xl font-bold leading-none" :class="(stats.part_ya_unmapped||0) > 0 ? 'text-rose-600' : 'text-slate-800'" x-text="(stats.part_ya_unmapped||0).toLocaleString()">0</p>
+                <p class="text-sm text-slate-500 mt-1">Part–YA ที่ยังไม่ใส่</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- ══ Main grid: AI Chat entry (left) · Summary + Recent (right) ══════ -->
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
+
+        <!-- AI Chat entry card -->
+        <div class="lg:col-span-2 app-card p-6 sm:p-8 flex flex-col">
+            <div class="flex items-center gap-2 mb-6">
+                <svg class="w-5 h-5 text-indigo-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path></svg>
+                <h2 class="font-bold text-slate-800">AI Chat</h2>
+            </div>
+            <div class="flex-1 flex flex-col items-center justify-center text-center py-4">
+                <div class="w-20 h-20 rounded-2xl bg-gradient-to-br from-indigo-100 to-blue-100 grid place-items-center shadow-lg shadow-indigo-500/10 ring-1 ring-white/60 mb-5">
+                    <img src="{{ request.scope.root_path }}/static/img/logo-bot.svg" alt="AI" class="w-16 h-16">
+                </div>
+                <h3 class="text-xl font-bold text-slate-800">สวัสดีครับ! ผมคือ AI ผู้ช่วยของคุณ</h3>
+                <p class="text-sm text-slate-500 mt-1 max-w-md">สอบถามเกี่ยวกับ Error Code, Manual, การแก้ไขปัญหา, อะไหล่, วิธีการซ่อมบำรุง ได้เลยครับ</p>
+            </div>
+            <div class="relative mt-2">
+                <input type="text" x-model="q" @keydown.enter="askQuick()"
+                       placeholder="พิมพ์คำถามของคุณที่นี่..."
+                       class="w-full rounded-xl border border-slate-200 bg-slate-50 focus:bg-white px-4 py-3.5 pr-14 text-sm outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition">
+                <button @click="askQuick()" aria-label="ส่งคำถาม"
+                        class="absolute right-2 top-1/2 -translate-y-1/2 w-10 h-10 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white grid place-items-center transition-colors">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8"></path></svg>
+                </button>
+            </div>
+            <div class="flex flex-wrap gap-2 mt-4 justify-center">
+                <template x-for="ex in examples" :key="ex">
+                    <a :href="'{{ request.scope.root_path }}/chat?q=' + encodeURIComponent(ex)"
+                       class="chip border border-slate-200 text-slate-600 hover:border-indigo-300 hover:text-indigo-700 hover:bg-indigo-50 transition-colors" x-text="ex"></a>
+                </template>
+            </div>
+        </div>
+
+        <!-- Right column -->
+        <div class="space-y-5">
+            <!-- Knowledge Base Summary (donut from real counts) -->
+            <div class="app-card p-5">
+                <div class="flex items-center justify-between mb-4">
+                    <div class="flex items-center gap-2">
+                        <svg class="w-5 h-5 text-indigo-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4m0 5c0 2.21-3.582 4-8 4s-8-1.79-8-4"></path></svg>
+                        <h2 class="font-bold text-slate-800">Knowledge Base</h2>
+                    </div>
+                    <a href="{{ request.scope.root_path }}/documents" class="text-xs text-indigo-600 hover:underline">ดูทั้งหมด</a>
+                </div>
+                <div class="relative w-36 h-36 mx-auto my-2">
+                    <div class="w-full h-full rounded-full transition-all" :style="`background:${donut}`"></div>
+                    <div class="absolute inset-[22%] rounded-full bg-white grid place-items-center text-center shadow-inner">
+                        <div>
+                            <p class="text-xl font-bold text-slate-800 leading-none" x-text="kbTotal.toLocaleString()">0</p>
+                            <p class="text-[11px] text-slate-400 mt-0.5">รวมทั้งหมด</p>
+                        </div>
+                    </div>
+                </div>
+                <div class="space-y-2 mt-4 text-sm">
+                    <template x-for="row in legend" :key="row.label">
+                        <div class="flex items-center gap-2">
+                            <span class="w-2.5 h-2.5 rounded-sm shrink-0" :style="`background:${row.c}`"></span>
+                            <span class="text-slate-600 flex-1 truncate" x-text="row.label"></span>
+                            <span class="font-semibold text-slate-700" x-text="row.v.toLocaleString()"></span>
+                            <span class="text-slate-400 text-xs w-10 text-right" x-text="seg(row.v) + '%'"></span>
+                        </div>
+                    </template>
+                </div>
+            </div>
+
+            <!-- Recent Questions (static ตัวอย่าง — ยังไม่มี backend เก็บคำถามล่าสุด) -->
+            <div class="app-card p-5">
+                <div class="flex items-center justify-between mb-3">
+                    <div class="flex items-center gap-2">
+                        <svg class="w-5 h-5 text-indigo-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                        <h2 class="font-bold text-slate-800">คำถามล่าสุด</h2>
+                    </div>
+                    <a href="{{ request.scope.root_path }}/chat" class="text-xs text-indigo-600 hover:underline">ไปที่แชท</a>
+                </div>
+                <ul class="divide-y divide-slate-100">
+                    <template x-for="r in recent" :key="r.q">
+                        <li class="flex items-center gap-3 py-2.5">
+                            <svg class="w-4 h-4 text-slate-300 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"></path></svg>
+                            <span class="text-sm text-slate-600 flex-1 truncate" x-text="r.q"></span>
+                        </li>
+                    </template>
+                </ul>
+            </div>
+        </div>
+    </div>
+
+</div>
+
+<script nonce="{{ request.state.csp_nonce }}">
+    function homePage() {
+        const ROOT = "{{ request.scope.root_path }}";
+        return {
+            loading: true,
+            q: '',
+            stats: { error_codes: 0, error_table_rows: 0, part_ya_unmapped: 0 },
+            manualCount: 0, knowledgeCount: 0, modelCount: 0,
+            examples: ['D0001 คืออะไร', 'วิธีแก้ E1122', 'ขอ manual ทั้งหมด', 'ขอประวัติการซ่อมของ D0001'],
+            recent: [
+                { q: 'D0001 CPU Error คืออะไร และวิธีแก้ไข', t: '10:32 น.' },
+                { q: 'D0008 ', t: '09:15 น.' },
+                { q: 'วิธีเปลี่ยน Battery Robot Controller', t: 'เมื่อวาน' },
+                { q: 'E1012 Communication Error', t: 'เมื่อวาน' },
+            ],
+
+            async init() {
+                await Promise.all([this.loadStats(), this.loadDocs()]);
+                this.loading = false;
+            },
+            async loadStats() {
+                try {
+                    const r = await fetch(ROOT + '/api/knowledge/stats');
+                    if (r.ok) this.stats = Object.assign(this.stats, await r.json());
+                } catch (e) { /* best-effort */ }
+            },
+            async loadDocs() {
+                try {
+                    const r = await fetch(ROOT + '/api/documents');
+                    const d = await r.json();
+                    const tree = d.tree || {};
+                    let m = 0, k = 0, models = 0;
+                    for (const t in tree) for (const b in tree[t]) for (const mod in tree[t][b]) {
+                        models++;
+                        const kinds = tree[t][b][mod] || {};
+                        m += (kinds.Manual || []).length;
+                        k += (kinds.Knowledge || []).length;
+                    }
+                    this.manualCount = m; this.knowledgeCount = k; this.modelCount = models;
+                } catch (e) { /* best-effort */ }
+            },
+            get kbTotal() {
+                return this.manualCount + this.knowledgeCount + (this.stats.error_codes || 0) + (this.stats.error_table_rows || 0);
+            },
+            seg(v) { return Math.round((v / (this.kbTotal || 1)) * 100); },
+            get legend() {
+                return [
+                    { label: 'Manual', v: this.manualCount, c: '#6366f1' },
+                    { label: 'Error Code', v: this.stats.error_codes || 0, c: '#f59e0b' },
+                    { label: 'Error Table', v: this.stats.error_table_rows || 0, c: '#10b981' },
+                    { label: 'Knowledge', v: this.knowledgeCount, c: '#8b5cf6' },
+                ];
+            },
+            get donut() {
+                const total = this.kbTotal || 1;
+                let acc = 0; const stops = [];
+                for (const p of this.legend) {
+                    const start = acc / total * 360; acc += p.v; const end = acc / total * 360;
+                    stops.push(`${p.c} ${start}deg ${end}deg`);
+                }
+                if (acc === 0) return '#e2e8f0';
+                return `conic-gradient(${stops.join(',')})`;
+            },
+            askQuick() {
+                const q = (this.q || '').trim();
+                window.location.href = ROOT + '/chat' + (q ? ('?q=' + encodeURIComponent(q)) : '');
+            },
+        };
+    }
+</script>
+{% endblock %}

@@ -1,0 +1,909 @@
+<!DOCTYPE html>
+
+<html lang="th">
+<head>
+    <script src="demo/mock-api.js"></script>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Hozenjung AI</title>
+    <link rel="stylesheet" href="./static/css/tailwind.css?v=demo">
+    
+    <!-- Server-injected values for the external chat.js (static JS isn't Jinja-templated). -->
+    <script nonce="demo">
+        window.MTNBOT_ROOT = ".";
+        window.MTNBOT_DEFAULT_STYLE = "concise";
+    </script>
+    <!-- chat.js defines maintenanceAI(); load BEFORE Alpine so the component exists at init. -->
+    <script src="./static/js/chat.js?v=demo" defer></script>
+
+    <script src="./static/js/alpine.min.js?v=demo" defer></script>
+    <style>
+        /* Self-hosted Noto Sans Thai (bundled in tailwind.css) is the primary face so
+           Thai tone marks render everywhere; Latin falls back to the system UI stack. */
+        body { font-family: 'Noto Sans Thai', system-ui, -apple-system, 'Segoe UI', Roboto, 'Sarabun', 'Leelawadee UI', 'Tahoma', sans-serif; }
+        /* Same opacity-only reveal as <main> (.page-in) so every page + section
+           animates identically. No transform + no 'both' fill → never breaks
+           fixed-position modals (no permanent containing block / stacking context). */
+        .fade-in { animation: fadeIn 0.25s ease-out; }
+        @keyframes fadeIn { from { opacity:0; } to { opacity:1; } }
+        [x-cloak] { display: none !important; }
+        /* Canvas colour on <html> so navigations never flash white before the body paints. */
+        html { background-color: #f1f5f9; }
+        /* Fast per-page reveal: <main> fades in on each page load. NOT cross-document
+           View Transitions — those froze the old page during navigation and, with
+           x-cloak (content hidden until Alpine), sometimes snapshotted a BLANK new page
+           → the intermittent flicker on heavier pages (documents) + the laggy feel.
+           This fades ONLY the content (a plain opacity transition, so no persistent
+           stacking context) — sidebar + top bar stay put and modals are unaffected.
+           .js gate → if scripts fail, content still shows (never stuck hidden). */
+        html.js main { opacity: 0; transition: opacity 0.18s ease-out; }
+        html.js.mtn-in main { opacity: 1; }
+        @media (prefers-reduced-motion: reduce) { html.js main { opacity: 1; transition: none; } }
+    </style>
+    <script nonce="demo">
+        // Mark JS available (gates the content-reveal CSS) + fade <main> in once ready.
+        document.documentElement.classList.add('js');
+        (function () {
+            var reveal = function () { document.documentElement.classList.add('mtn-in'); };
+            // App pages: reveal right after Alpine settles (content + modals resolved).
+            document.addEventListener('alpine:initialized', function () { requestAnimationFrame(reveal); });
+            // Fallbacks: login (no Alpine) + a hard timeout so content is never stuck hidden.
+            window.addEventListener('load', reveal);
+            setTimeout(reveal, 1200);
+        })();
+    </script>
+    
+    <style>
+        /* Lightbox image viewer — explicit 100vw/100vh (mobile-safe, not 'inset') */
+        .lb-overlay { position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; z-index: 9999;
+                      background: rgba(0,0,0,0.88); display: flex; align-items: center; justify-content: center; }
+        .lb-img { max-width: 94vw; max-height: 92vh; object-fit: contain; border-radius: 6px; background: #fff; }
+        .lb-btn { position: absolute; border: none; border-radius: 50%; background: rgba(255,255,255,0.2);
+                  color: #fff; cursor: pointer; display: flex; align-items: center; justify-content: center; line-height: 1; }
+        .lb-x { top: 14px; right: 14px; width: 44px; height: 44px; font-size: 26px; }
+        .lb-prev { left: 12px; top: 50%; transform: translateY(-50%); width: 48px; height: 48px; font-size: 32px; }
+        .lb-next { right: 12px; top: 50%; transform: translateY(-50%); width: 48px; height: 48px; font-size: 32px; }
+        .lb-count { position: absolute; bottom: 18px; left: 50%; transform: translateX(-50%);
+                    padding: 5px 14px; border-radius: 999px; background: rgba(0,0,0,0.5); color: #fff; font-size: 13px; }
+        .typing-indicator::after {
+            content: '|';
+            animation: blink 1s infinite;
+        }
+        @keyframes blink {
+            0%, 50% { opacity: 1; }
+            51%, 100% { opacity: 0; }
+        }
+        /* Three pulsing dots shown inside an empty streaming bubble while the
+           model is thinking (before the first token arrives). */
+        .typing-dots { display: inline-flex; align-items: center; gap: 4px; padding: 4px 2px; }
+        .typing-dots span {
+            width: 6px; height: 6px; border-radius: 50%;
+            background: #6b7280;
+            animation: dot-pulse 1.3s infinite ease-in-out;
+        }
+        .typing-dots span:nth-child(2) { animation-delay: 0.18s; }
+        .typing-dots span:nth-child(3) { animation-delay: 0.36s; }
+        @keyframes dot-pulse {
+            0%, 70%, 100% { opacity: 0.25; transform: scale(0.8); }
+            35%           { opacity: 1;    transform: scale(1.1); }
+        }
+        /* Mobile: full-height chat */
+        @media (max-width: 1023px) {
+            .chat-container {
+                height: calc(100dvh - 64px - env(safe-area-inset-bottom, 0px));
+                /* 100dvh - shell top-bar height (h-16 = 64px) */
+            }
+        }
+        body { padding-top: env(safe-area-inset-top); }
+    </style>
+
+</head>
+<body class="bg-slate-100 min-h-screen text-slate-800" x-data="maintenanceAI()" x-cloak>
+
+    
+
+
+
+
+<!-- ══ Desktop sidebar (persistent, collapsible) ══════════════════════════ -->
+<aside x-data x-cloak
+       class="hidden lg:flex flex-col fixed inset-y-0 left-0 z-40 bg-[#0f1830] text-white transition-[width] duration-200"
+       :class="$store.nav.collapsed ? 'w-20' : 'w-64'">
+    <div class="flex items-center h-16 px-3 border-b border-white/10 shrink-0"
+         :class="$store.nav.collapsed ? 'justify-center' : 'gap-2'">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-100 to-blue-100 grid place-items-center shrink-0" x-show="!$store.nav.collapsed" x-cloak>
+            <img src="./static/img/logo-bot.svg" alt="Hozenjung AI" class="w-8 h-8">
+        </div>
+        <div class="min-w-0 flex-1" x-show="!$store.nav.collapsed" x-cloak>
+            <p class="font-bold leading-none text-sm">Hozenjung AI</p>
+            <p class="text-[10px] tracking-[0.2em] text-slate-400 mt-1">PLATFORM</p>
+        </div>
+        <button @click="$store.nav.toggleCollapse()" :aria-label="$store.nav.collapsed ? 'ขยายเมนู' : 'ย่อเมนู'"
+                class="p-2 rounded-lg text-slate-300 hover:bg-white/10 hover:text-white transition-colors shrink-0">
+            <svg class="w-5 h-5 transition-transform" :class="$store.nav.collapsed && 'rotate-180'" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 19l-7-7 7-7m8 14l-7-7 7-7"></path></svg>
+        </button>
+    </div>
+    <nav class="flex-1 overflow-y-auto px-3 py-3 space-y-1">
+        
+    <a href="index.html" @click="$store.nav.open = false"
+       class="sidebar-link" :class="$store.nav.isActive('/') && '!bg-white !text-indigo-700 font-semibold shadow-sm'"
+       :title="$store.nav.collapsed ? 'หน้าหลัก' : ''">
+        <svg class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"></path></svg>
+        <span class="truncate" x-show="!$store.nav.collapsed" x-cloak>หน้าหลัก</span>
+    </a>
+
+    <a href="chat.html" @click="$store.nav.open = false"
+       class="sidebar-link" :class="$store.nav.isActive('/chat') && '!bg-white !text-indigo-700 font-semibold shadow-sm'"
+       :title="$store.nav.collapsed ? 'AI Chat' : ''">
+        <svg class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z"></path></svg>
+        <span class="truncate" x-show="!$store.nav.collapsed" x-cloak>AI Chat</span>
+    </a>
+
+    <a href="machines.html" @click="$store.nav.open = false"
+       class="sidebar-link" :class="$store.nav.isActive('/machines') && '!bg-white !text-indigo-700 font-semibold shadow-sm'"
+       :title="$store.nav.collapsed ? 'เครื่องจักร' : ''">
+        <svg class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z"></path></svg>
+        <span class="truncate" x-show="!$store.nav.collapsed" x-cloak>เครื่องจักร</span>
+    </a>
+
+        <template x-if="$store.nav.isAdmin">
+            <div class="pt-2 mt-2 border-t border-white/10 space-y-1">
+                <p class="px-3 pt-1 pb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500" x-show="!$store.nav.collapsed" x-cloak>สำหรับผู้ดูแล</p>
+                
+    <a href="documents.html" @click="$store.nav.open = false"
+       class="sidebar-link" :class="$store.nav.isActive('/documents') && '!bg-white !text-indigo-700 font-semibold shadow-sm'"
+       :title="$store.nav.collapsed ? 'จัดการเอกสาร' : ''">
+        <svg class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z"></path></svg>
+        <span class="truncate" x-show="!$store.nav.collapsed" x-cloak>จัดการเอกสาร</span>
+    </a>
+
+    <a href="sources.html" @click="$store.nav.open = false"
+       class="sidebar-link" :class="$store.nav.isActive('/sources') && '!bg-white !text-indigo-700 font-semibold shadow-sm'"
+       :title="$store.nav.collapsed ? 'แหล่งข้อมูล' : ''">
+        <svg class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4m0 5c0 2.21-3.582 4-8 4s-8-1.79-8-4"></path></svg>
+        <span class="truncate" x-show="!$store.nav.collapsed" x-cloak>แหล่งข้อมูล</span>
+    </a>
+
+    <a href="feedback.html" @click="$store.nav.open = false"
+       class="sidebar-link" :class="$store.nav.isActive('/feedback') && '!bg-white !text-indigo-700 font-semibold shadow-sm'"
+       :title="$store.nav.collapsed ? 'ความคิดเห็น' : ''">
+        <svg class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 8h10M7 12h4m1 8l-4-4H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-3l-4 4z"></path></svg>
+        <span class="truncate" x-show="!$store.nav.collapsed" x-cloak>ความคิดเห็น</span>
+    </a>
+
+    <a href="settings.html" @click="$store.nav.open = false"
+       class="sidebar-link" :class="$store.nav.isActive('/settings') && '!bg-white !text-indigo-700 font-semibold shadow-sm'"
+       :title="$store.nav.collapsed ? 'ตั้งค่า AI' : ''">
+        <svg class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.066 2.573c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.573 1.066c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.066-2.573c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"></path></svg>
+        <span class="truncate" x-show="!$store.nav.collapsed" x-cloak>ตั้งค่า AI</span>
+    </a>
+
+            </div>
+        </template>
+    </nav>
+    <div class="p-3 border-t border-white/10 space-y-2 shrink-0">
+        <div class="rounded-xl bg-white/5 p-3" x-show="!$store.nav.collapsed" x-cloak>
+            <div class="flex items-center gap-2 text-sm font-medium">
+                <svg class="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                <span>พร้อมให้บริการ 24/7</span>
+            </div>
+            <p class="text-[11px] text-slate-400 mt-1 leading-snug">AI ค้นหาความรู้จาก Manual ของโรงงาน</p>
+        </div>
+        <button @click="$store.nav.logout()" :title="$store.nav.collapsed ? 'ออกจากระบบ' : ''"
+                class="sidebar-link w-full justify-center hover:!bg-rose-500/20 hover:!text-rose-200">
+            <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"></path></svg>
+            <span x-show="!$store.nav.collapsed" x-cloak>ออกจากระบบ</span>
+        </button>
+    </div>
+</aside>
+
+<!-- ══ Mobile drawer ═════════════════════════════════════════════════════ -->
+<div x-data x-cloak class="lg:hidden">
+    <div x-show="$store.nav.open"
+         x-transition:enter="transition-opacity ease-out duration-200" x-transition:enter-start="opacity-0" x-transition:enter-end="opacity-100"
+         x-transition:leave="transition-opacity ease-in duration-150" x-transition:leave-start="opacity-100" x-transition:leave-end="opacity-0"
+         @click="$store.nav.open = false" class="fixed inset-0 bg-black/50 z-[60]"></div>
+    <aside x-show="$store.nav.open"
+           x-transition:enter="transition ease-out duration-200 transform" x-transition:enter-start="-translate-x-full" x-transition:enter-end="translate-x-0"
+           x-transition:leave="transition ease-in duration-150 transform" x-transition:leave-start="translate-x-0" x-transition:leave-end="-translate-x-full"
+           @keydown.escape.window="$store.nav.open = false"
+           class="fixed top-0 left-0 h-full w-72 max-w-[82%] bg-[#0f1830] text-white shadow-2xl z-[70] flex flex-col">
+        <div class="flex items-center justify-between h-16 px-4 border-b border-white/10 shrink-0">
+            <div class="flex items-center gap-2 min-w-0">
+                <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-100 to-blue-100 grid place-items-center shrink-0">
+                    <img src="./static/img/logo-bot.svg" alt="Hozenjung AI" class="w-8 h-8">
+                </div>
+                <span class="font-bold truncate">Hozenjung AI</span>
+            </div>
+            <button @click="$store.nav.open = false" class="p-1.5 hover:bg-white/10 rounded-lg transition-colors" aria-label="ปิดเมนู">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+            </button>
+        </div>
+        <nav class="flex-1 overflow-y-auto px-3 py-3 space-y-1">
+            
+    <a href="index.html" @click="$store.nav.open = false"
+       class="sidebar-link" :class="$store.nav.isActive('/') && '!bg-white !text-indigo-700 font-semibold shadow-sm'"
+       >
+        <svg class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"></path></svg>
+        <span class="truncate">หน้าหลัก</span>
+    </a>
+
+    <a href="chat.html" @click="$store.nav.open = false"
+       class="sidebar-link" :class="$store.nav.isActive('/chat') && '!bg-white !text-indigo-700 font-semibold shadow-sm'"
+       >
+        <svg class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z"></path></svg>
+        <span class="truncate">AI Chat</span>
+    </a>
+
+    <a href="machines.html" @click="$store.nav.open = false"
+       class="sidebar-link" :class="$store.nav.isActive('/machines') && '!bg-white !text-indigo-700 font-semibold shadow-sm'"
+       >
+        <svg class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z"></path></svg>
+        <span class="truncate">เครื่องจักร</span>
+    </a>
+
+            <template x-if="$store.nav.isAdmin">
+                <div class="pt-2 mt-2 border-t border-white/10 space-y-1">
+                    <p class="px-3 pt-1 pb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500">สำหรับผู้ดูแล</p>
+                    
+    <a href="documents.html" @click="$store.nav.open = false"
+       class="sidebar-link" :class="$store.nav.isActive('/documents') && '!bg-white !text-indigo-700 font-semibold shadow-sm'"
+       >
+        <svg class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z"></path></svg>
+        <span class="truncate">จัดการเอกสาร</span>
+    </a>
+
+    <a href="sources.html" @click="$store.nav.open = false"
+       class="sidebar-link" :class="$store.nav.isActive('/sources') && '!bg-white !text-indigo-700 font-semibold shadow-sm'"
+       >
+        <svg class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4m0 5c0 2.21-3.582 4-8 4s-8-1.79-8-4"></path></svg>
+        <span class="truncate">แหล่งข้อมูล</span>
+    </a>
+
+    <a href="feedback.html" @click="$store.nav.open = false"
+       class="sidebar-link" :class="$store.nav.isActive('/feedback') && '!bg-white !text-indigo-700 font-semibold shadow-sm'"
+       >
+        <svg class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 8h10M7 12h4m1 8l-4-4H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-3l-4 4z"></path></svg>
+        <span class="truncate">ความคิดเห็น</span>
+    </a>
+
+    <a href="settings.html" @click="$store.nav.open = false"
+       class="sidebar-link" :class="$store.nav.isActive('/settings') && '!bg-white !text-indigo-700 font-semibold shadow-sm'"
+       >
+        <svg class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.066 2.573c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.573 1.066c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.066-2.573c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"></path></svg>
+        <span class="truncate">ตั้งค่า AI</span>
+    </a>
+
+                </div>
+            </template>
+        </nav>
+        <div class="border-t border-white/10 p-3 shrink-0">
+            <button @click="$store.nav.logout()" class="sidebar-link w-full justify-center hover:!bg-rose-500/20 hover:!text-rose-200">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"></path></svg>
+                <span>ออกจากระบบ</span>
+            </button>
+        </div>
+    </aside>
+</div>
+
+<!-- Global toast — $store.toast / window.showToast(msg, type) -->
+<div x-data x-cloak role="status" aria-live="polite" style="z-index:90"
+     x-show="$store.toast && $store.toast.visible"
+     x-transition:enter="transition ease-out duration-200" x-transition:enter-start="opacity-0" x-transition:enter-end="opacity-100"
+     x-transition:leave="transition ease-in duration-150" x-transition:leave-start="opacity-100" x-transition:leave-end="opacity-0"
+     class="fixed bottom-6 left-1/2 -translate-x-1/2 px-4 py-2.5 rounded-lg shadow-lg text-white text-sm text-center max-w-md"
+     :class="$store.toast && $store.toast.type==='error' ? 'bg-red-600' : ($store.toast && $store.toast.type==='warn' ? 'bg-amber-600' : 'bg-green-600')">
+    <span x-text="$store.toast ? $store.toast.message : ''"></span>
+</div>
+
+<!-- Global confirm dialog ($store.confirm) — replaces window.confirm() -->
+<div x-data x-cloak role="dialog" aria-modal="true" aria-label="ยืนยัน" style="z-index:95"
+     x-show="$store.confirm && $store.confirm.open"
+     class="fixed inset-0 flex items-center justify-center p-4"
+     @keydown.escape.window="$store.confirm && $store.confirm._answer(false)"
+     x-effect="$store.confirm && manageTrap($store.confirm.open, $el)">
+    <div class="fixed inset-0 bg-black/50" @click="$store.confirm._answer(false)"></div>
+    <div class="relative z-10 bg-white rounded-xl shadow-2xl w-full max-w-sm p-5">
+        <p class="text-sm text-gray-700 whitespace-pre-line" x-text="$store.confirm ? $store.confirm.message : ''"></p>
+        <div class="mt-5 flex justify-end gap-2">
+            <button @click="$store.confirm._answer(false)" class="px-4 py-2 text-sm border border-gray-300 rounded-lg hover:bg-gray-50">ยกเลิก</button>
+            <button @click="$store.confirm._answer(true)"
+                    class="px-4 py-2 text-sm text-white rounded-lg"
+                    :class="$store.confirm && $store.confirm.danger ? 'bg-red-600 hover:bg-red-700' : 'bg-indigo-600 hover:bg-indigo-700'"
+                    x-text="$store.confirm ? $store.confirm.okText : 'ตกลง'"></button>
+        </div>
+    </div>
+</div>
+
+<script nonce="demo">
+(function () {
+    const ROOT = ".";
+
+    // Notification bell — turns live system state into a few easy-to-read cards
+    // (RAG readiness / documents waiting to be processed / data counts).
+    const _NOTIF_ICON = {
+        clock: 'M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z',
+        check: 'M5 13l4 4L19 7',
+        warn:  'M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z',
+        db:    'M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4',
+        doc:   'M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z',
+    };
+    window.notifBell = function () {
+        return {
+            open: false, loading: false, items: [], count: 0,
+            root: ROOT,
+            iconPath(k) { return _NOTIF_ICON[k] || _NOTIF_ICON.db; },
+            toggle() { this.open = !this.open; if (this.open) this.refresh(); },
+            async refresh() {
+                this.loading = true;
+                const out = [];
+                try {
+                    const [dr, sr] = await Promise.all([
+                        fetch(ROOT + '/api/documents').then(r => r.json()).catch(() => ({})),
+                        fetch(ROOT + '/api/knowledge/stats').then(r => r.json()).catch(() => ({})),
+                    ]);
+                    let pending = 0, processed = 0, total = 0;
+                    const tree = (dr && dr.tree) || {};
+                    for (const t in tree) for (const b in tree[t]) for (const m in tree[t][b]) {
+                        const kinds = tree[t][b][m] || {};
+                        for (const k in kinds) for (const f of (kinds[k] || [])) {
+                            total++;
+                            if (f.status === 'processed') processed++; else pending++;
+                        }
+                    }
+                    if (total === 0) {
+                        out.push({ id: 'docs0', tone: 'bg-slate-100 text-slate-500', icon: 'doc',
+                                   title: 'ยังไม่มีเอกสารในระบบ', detail: 'อัปโหลดคู่มือที่หน้า “จัดการเอกสาร”' });
+                    } else if (pending > 0) {
+                        out.push({ id: 'pending', tone: 'bg-amber-100 text-amber-600', icon: 'clock',
+                                   title: 'มีเอกสารรอประมวลผล ' + pending + ' ไฟล์',
+                                   detail: 'ไปที่ “จัดการเอกสาร” แล้วกด Process/Rebuild เพื่ออัปเดต RAG' });
+                    } else {
+                        out.push({ id: 'ragready', tone: 'bg-emerald-100 text-emerald-600', icon: 'check',
+                                   title: 'ระบบ RAG พร้อมใช้งาน ✓',
+                                   detail: 'ประมวลผลเอกสารครบแล้วทั้งหมด ' + processed + ' ไฟล์' });
+                    }
+                    if ((sr.part_ya_unmapped || 0) > 0) {
+                        out.push({ id: 'ya', tone: 'bg-rose-100 text-rose-600', icon: 'warn',
+                                   title: 'มี Part ที่ยังไม่ผูก YA ' + sr.part_ya_unmapped + ' รายการ',
+                                   detail: 'ไปที่ “จัดการเอกสาร → ข้อมูล → Part–YA”' });
+                    }
+                    out.push({ id: 'data', tone: 'bg-indigo-100 text-indigo-600', icon: 'db',
+                               title: 'ฐานข้อมูลความรู้',
+                               detail: 'Error Code ' + (sr.error_codes || 0).toLocaleString()
+                                     + ' · Error Table ' + (sr.error_table_rows || 0).toLocaleString() + ' แถว' });
+                } catch (e) { /* best-effort */ }
+                this.items = out;
+                this.count = out.filter(n => n.icon === 'clock' || n.icon === 'warn').length;
+                this.loading = false;
+            },
+        };
+    };
+
+    window.showToast = function (message, type, ms) {
+        try { Alpine.store('toast').show(message, type, ms); } catch (e) {}
+    };
+    window.confirmUI = function (message, opts) {
+        try { return Alpine.store('confirm').ask(message, opts); }
+        catch (e) { return Promise.resolve(window.confirm(message)); }
+    };
+
+    // Lightweight focus trap (no Alpine focus plugin needed).
+    window.trapFocus = function (el) {
+        const SEL = 'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
+        const items = () => Array.prototype.slice.call(el.querySelectorAll(SEL)).filter(n => n.offsetParent !== null);
+        const onKey = (e) => {
+            if (e.key !== 'Tab') return;
+            const f = items(); if (!f.length) return;
+            const first = f[0], last = f[f.length - 1];
+            if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+            else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+        };
+        el.addEventListener('keydown', onKey);
+        const f = items(); if (f.length) { try { f[0].focus(); } catch (e) {} }
+        return () => el.removeEventListener('keydown', onKey);
+    };
+    window.manageTrap = function (show, el) {
+        if (show) {
+            requestAnimationFrame(() => requestAnimationFrame(() => {
+                if (el._trapCleanup) el._trapCleanup();
+                el._trapCleanup = window.trapFocus(el);
+            }));
+        } else if (el._trapCleanup) { el._trapCleanup(); el._trapCleanup = null; }
+    };
+
+    document.addEventListener('alpine:init', () => {
+        Alpine.store('toast', {
+            visible: false, message: '', type: 'success', _t: null,
+            show(message, type = 'success', ms = 3000) {
+                this.message = String(message == null ? '' : message);
+                this.type = type || 'success';
+                this.visible = true;
+                clearTimeout(this._t);
+                this._t = setTimeout(() => { this.visible = false; }, ms);
+            },
+        });
+        Alpine.store('confirm', {
+            open: false, message: '', okText: 'ตกลง', danger: true, _resolve: null,
+            ask(message, opts) {
+                this.message = String(message == null ? '' : message);
+                this.okText = (opts && opts.okText) || 'ตกลง';
+                this.danger = !opts || opts.danger !== false;
+                this.open = true;
+                return new Promise(res => { this._resolve = res; });
+            },
+            _answer(v) { this.open = false; const r = this._resolve; this._resolve = null; if (r) r(!!v); },
+        });
+        Alpine.store('nav', {
+            open: false,
+            collapsed: (function () { try { return localStorage.getItem('nav_collapsed') === '1'; } catch (e) { return false; } })(),
+            // Seeded from the session at render time so the admin menu is correct on the
+            // FIRST paint (no async /api/auth/me flash where it pops in each navigation).
+            // load() below still re-confirms it as a fallback.
+            role: "admin",
+            get isAdmin() { return this.role === 'admin'; },
+            toggleCollapse() {
+                this.collapsed = !this.collapsed;
+                try { localStorage.setItem('nav_collapsed', this.collapsed ? '1' : '0'); } catch (e) {}
+            },
+            isActive(path) {
+                // static demo: routes are plain .html files
+                const file = (window.location.pathname.split('/').pop() || 'index.html') || 'index.html';
+                const want = (path === '/') ? 'index.html' : path.replace(/^\//, '') + '.html';
+                return file === want;
+            },
+            async load() {
+                try { const r = await fetch(ROOT + '/api/auth/me'); this.role = (await r.json()).role || ''; }
+                catch (e) { this.role = ''; }
+            },
+            async logout() {
+                try { await fetch(ROOT + '/api/auth/logout', { method: 'POST' }); } catch (e) {}
+                window.location.href = 'login.html';
+            },
+        });
+        Alpine.store('nav').load();
+    });
+})();
+</script>
+
+<div class="min-h-screen transition-[margin] duration-200" :class="($store.nav && $store.nav.collapsed) ? 'lg:ml-20' : 'lg:ml-64'">
+    
+    <header class="sticky top-0 z-30 bg-white/90 backdrop-blur border-b border-slate-200">
+        <div class="flex items-center gap-2 sm:gap-3 px-4 sm:px-6 h-16">
+            <button class="lg:hidden -ml-1 btn-ghost" @click="$store.nav.open = true" aria-label="เมนู" title="เมนู">
+                <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"></path></svg>
+            </button>
+            <div class="min-w-0 flex-1">
+                <h1 class="text-base sm:text-xl font-bold text-slate-800 truncate leading-tight">AI Chat</h1>
+                <p class="hidden sm:block text-xs text-slate-500 truncate">ถาม–ตอบจากคู่มือ Error Code และองค์ความรู้ของโรงงาน</p>
+            </div>
+            <!-- Plant selector (static decoration — ยังไม่มีระบบหลายโรงงานจริง) -->
+            <div class="hidden md:flex items-center gap-2 px-3 py-2 rounded-xl border border-slate-200 bg-white text-sm text-slate-600">
+                <svg class="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4"></path></svg>
+                <span>Plant : Demo Plant</span>
+            </div>
+            <!-- Notifications — live system status (RAG readiness / documents / data) -->
+            <div x-data="notifBell()" x-init="refresh()" class="relative">
+                <button @click="toggle()" class="relative btn-ghost" :aria-label="'การแจ้งเตือน' + (count ? ' (' + count + ')' : '')" title="การแจ้งเตือน">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"></path></svg>
+                    <span x-show="count > 0" x-cloak class="absolute top-1 right-1 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[10px] font-semibold grid place-items-center" x-text="count"></span>
+                </button>
+                <div x-show="open" x-cloak @click.outside="open = false" @keydown.escape.window="open = false"
+                     x-transition:enter="transition ease-out duration-150" x-transition:enter-start="opacity-0 -translate-y-1" x-transition:enter-end="opacity-100 translate-y-0"
+                     class="absolute right-0 mt-2 w-96 max-w-[calc(100vw-1.5rem)] app-card overflow-hidden z-50">
+                    <div class="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
+                        <p class="font-semibold text-slate-800 text-sm">การแจ้งเตือน</p>
+                        <button @click="refresh()" class="text-xs text-indigo-600 hover:underline">รีเฟรช</button>
+                    </div>
+                    <div class="max-h-80 overflow-y-auto divide-y divide-slate-100">
+                        <div x-show="loading" class="p-4 text-center text-sm text-slate-400">กำลังโหลด...</div>
+                        <template x-for="n in items" :key="n.id">
+                            <div class="flex items-start gap-3 px-4 py-3">
+                                <span class="w-8 h-8 rounded-lg grid place-items-center shrink-0" :class="n.tone">
+                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" :d="iconPath(n.icon)"></path></svg>
+                                </span>
+                                <div class="min-w-0">
+                                    <p class="text-sm text-slate-700 leading-snug" x-text="n.title"></p>
+                                    <p class="text-xs text-slate-400 mt-0.5 leading-snug" x-text="n.detail"></p>
+                                </div>
+                            </div>
+                        </template>
+                        <div x-show="!loading && items.length === 0" class="p-4 text-center text-sm text-slate-400">ไม่มีการแจ้งเตือน</div>
+                    </div>
+                </div>
+            </div>
+            <!-- User + role (role wired to $store.nav.role) -->
+            <div class="flex items-center gap-2 pl-1 sm:pl-3 sm:border-l sm:border-slate-200">
+                <div class="w-9 h-9 rounded-full bg-indigo-100 text-indigo-700 grid place-items-center shrink-0">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"></path></svg>
+                </div>
+                <div class="hidden sm:block leading-tight">
+                    <p class="text-sm font-medium text-slate-700" x-text="($store.nav && $store.nav.role === 'admin') ? 'ผู้ดูแลระบบ' : 'ผู้ใช้งาน'">ผู้ใช้งาน</p>
+                    <p class="text-[11px] text-slate-400">Hozenjung AI</p>
+                </div>
+            </div>
+        </div>
+    </header>
+    
+    <main class="p-0 lg:px-6 lg:py-6">
+        
+
+    <!-- Top bar (title / subtitle / user) is provided by the shared shell (_base.html).
+         Chat online-status, scope and clear-history live in the selector bar below. -->
+
+    <!-- Main Content -->
+    <div class="max-w-5xl mx-auto">
+        <div>
+            <!-- Chat Area (full width) -->
+            <div>
+                <div class="bg-white lg:rounded-2xl lg:border lg:border-slate-200 lg:shadow-sm chat-container lg:h-[600px] flex flex-col overflow-hidden">
+
+                    <!-- Selector / status bar -->
+                    <div class="border-b border-slate-200 px-3 sm:px-4 py-1.5 sm:py-2 flex items-center gap-1.5 sm:gap-2 bg-slate-50 lg:rounded-t-2xl"
+                         :class="{'hidden sm:flex': equipment && urlDocType}">
+                        <!-- Online status dot (relocated from the old header) -->
+                        <span class="w-2 h-2 rounded-full shrink-0" :class="status.online ? 'bg-green-500' : 'bg-red-400'"
+                              :title="status.online ? 'Online' : 'Offline'"></span>
+                        <!-- MC badge (when coming from a machine link) -->
+                        <template x-if="equipment">
+                            <span class="hidden sm:inline-flex items-center gap-1 px-2 py-1 bg-teal-100 text-teal-700 text-xs font-semibold rounded-lg">
+                                <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z"></path></svg>
+                                <span x-text="equipment"></span>
+                            </span>
+                        </template>
+                        <span class="text-[10px] sm:text-xs text-slate-500 shrink-0">คู่มือ:</span>
+                        <span class="flex-1 min-w-0 text-xs sm:text-sm text-slate-700 truncate"
+                              :title="selectedManual ? selectedManual.label : (manuals.length ? manuals.map(m => m.label).join(', ') : '')"
+                              x-text="selectedManual ? selectedManual.label : (manuals.length ? ('ค้นหาจากทุกแหล่งข้อมูลของแชตรวม · ' + manuals.map(m => m.label).join(', ')) : 'ค้นหาจากทุกแหล่งข้อมูลของแชตรวม')"></span>
+                        <span class="inline-flex items-center gap-1 px-2 py-0.5 bg-indigo-50 text-indigo-600 text-[10px] sm:text-xs rounded-full shrink-0" title="จำนวนเอกสารที่มีในขอบเขตนี้">
+                            <svg class="w-3 h-3 sm:w-3.5 sm:h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z"></path></svg>
+                            <span x-text="retrievedCount"></span> เอกสาร
+                        </span>
+
+                        <!-- Manual scope picker (folded in from the old home browser: Type→Brand→Model → scoped chat) -->
+                        <div x-data="{open:false,loading:false,loaded:false,tree:{},root:(window.MTNBOT_ROOT||''),async load(){if(this.loaded)return;this.loading=true;try{const r=await fetch(this.root+'/api/documents');const d=await r.json();this.tree=d.tree||{};}catch(e){}finally{this.loading=false;this.loaded=true;}},scoped(t,b,m){return this.root+'/chat?doc_type='+encodeURIComponent(t)+'&brand='+encodeURIComponent(b)+'&model='+encodeURIComponent(m);}}" class="shrink-0">
+                            <button @click="open=true; load()" title="เลือกคู่มือ (ขอบเขตการค้นหา)"
+                                    class="inline-flex items-center gap-1 px-2 py-1 text-[11px] sm:text-xs rounded-lg border border-indigo-200 bg-white text-indigo-700 hover:bg-indigo-50 transition-colors">
+                                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z"></path></svg>
+                                <span class="hidden sm:inline">เลือกคู่มือ</span>
+                            </button>
+                            <div x-show="open" x-cloak class="fixed inset-0 z-[80] flex items-center justify-center p-4" @keydown.escape.window="open=false">
+                                <div class="fixed inset-0 bg-black/50" @click="open=false"></div>
+                                <div class="relative z-10 app-card w-full max-w-lg max-h-[80vh] flex flex-col overflow-hidden">
+                                    <div class="flex items-center justify-between px-4 py-3 border-b border-slate-200 shrink-0">
+                                        <h3 class="font-semibold text-slate-800">เลือกคู่มือ (ขอบเขตการค้นหา)</h3>
+                                        <button @click="open=false" class="btn-ghost p-1.5" aria-label="ปิด">
+                                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+                                        </button>
+                                    </div>
+                                    <div class="p-3 overflow-y-auto">
+                                        <a :href="root + '/chat'" class="flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-indigo-50 text-sm font-medium text-slate-700">
+                                            <svg class="w-4 h-4 text-indigo-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4"></path></svg>
+                                            <span>ทุกแหล่งข้อมูล (ค้นหารวม)</span>
+                                        </a>
+                                        <div x-show="loading" class="text-center text-sm text-slate-400 py-4">กำลังโหลด...</div>
+                                        <template x-for="(brands, t) in tree" :key="t">
+                                            <div class="mt-2">
+                                                <p class="text-xs font-semibold text-slate-500 px-1 mb-1" x-text="t"></p>
+                                                <template x-for="(models, b) in brands" :key="b">
+                                                    <div class="ml-1 mb-1">
+                                                        <p class="text-[11px] text-slate-400 px-1" x-text="b"></p>
+                                                        <template x-for="(kinds, m) in models" :key="m">
+                                                            <a :href="scoped(t, b, m)" class="flex items-center gap-2 px-3 py-1.5 rounded-lg hover:bg-indigo-50 text-sm text-slate-700">
+                                                                <svg class="w-4 h-4 text-slate-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z"></path></svg>
+                                                                <span class="truncate" x-text="m"></span>
+                                                            </a>
+                                                        </template>
+                                                    </div>
+                                                </template>
+                                            </div>
+                                        </template>
+                                        <div x-show="loaded && Object.keys(tree).length === 0" class="text-center text-sm text-slate-400 py-4">ยังไม่มีคู่มือในระบบ</div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <button @click="clearHistory()" class="px-2 py-1 text-xs text-slate-400 hover:text-red-500 hover:bg-red-50 rounded transition-colors shrink-0" title="ล้างประวัติการสนทนา" aria-label="ล้างประวัติการสนทนา">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path>
+                            </svg>
+                        </button>
+                    </div>
+
+                    <!-- Messages Container -->
+                    <div class="flex-1 overflow-y-auto p-3 sm:p-4 space-y-3 sm:space-y-4" id="messages">
+                        <template x-for="message in messages" :key="message.id">
+                            <div class="flex" :class="message.sender === 'user' ? 'justify-end' : 'justify-start'">
+                                <div :class="message.sender === 'user' ? 'max-w-[85%] sm:max-w-[80%]' : 'max-w-[90%] sm:max-w-[80%]'">
+                                    <div class="rounded-lg px-3 sm:px-4 py-2"
+                                         :class="message.sender === 'user'
+                                                ? 'bg-indigo-600 text-white'
+                                                : message.type === 'error'
+                                                ? 'bg-red-100 text-red-800 border border-red-200'
+                                                : message.type === 'troubleshooting'
+                                                ? 'bg-yellow-100 text-yellow-800 border border-yellow-200'
+                                                : 'bg-gray-100 text-gray-800'">
+                                        <template x-if="message.image">
+                                            <img :src="message.image" @click="openLightbox([message.image], 0)" style="cursor:pointer"
+                                                 title="กดเพื่อดูรูปเต็ม"
+                                                 class="rounded-lg mb-2 max-w-full max-h-36 sm:max-h-48 object-contain border border-white/30">
+                                        </template>
+                                        <div class="text-xs sm:text-sm whitespace-pre-wrap break-words"
+                                             :class="{ 'typing-indicator': streaming && message.sender === 'bot' && message.id === messages[messages.length-1].id }"
+                                             x-html="formatMessage(message.content)" x-show="message.content"></div>
+                                        <!-- Three-dot animation while the bubble is empty mid-stream
+                                             (search + LLM warm-up phase, before the first token). -->
+                                        <div class="typing-dots"
+                                             x-show="message.sender === 'bot' && !message.content && streaming && message.id === messages[messages.length-1].id">
+                                            <span></span><span></span><span></span>
+                                        </div>
+                                    </div>
+                                    <!-- Manual page images: pages actually retrieved (+ any cited) -->
+                                    <template x-if="message.sender === 'bot' && pageImages(message).length">
+                                        <div class="mt-2">
+                                            <p class="text-[10px] sm:text-xs text-gray-400 mb-1">อ้างอิง — หน้าคู่มือที่เกี่ยวข้อง:</p>
+                                            <div class="flex flex-wrap gap-2">
+                                                <template x-for="(ref, i) in pageImages(message)" :key="ref.file + '|' + ref.page">
+                                                    <div class="flex flex-col items-center">
+                                                        <img :src="pageImgUrl(ref)" loading="lazy" @error="imgBroke(pageImgUrl(ref))"
+                                                             @click="openLightbox(imgUrls(message), i)"
+                                                             :title="ref.file + ' — Page ' + ref.page" style="cursor:pointer"
+                                                             class="h-24 sm:h-28 rounded border border-gray-300 hover:shadow-md transition-shadow object-contain bg-white">
+                                                        <span class="text-[9px] text-gray-500 mt-0.5 text-center leading-tight w-24 sm:w-28 truncate"
+                                                              :title="ref.file + ' — หน้า ' + ref.page"
+                                                              x-text="manualLabel(ref.file) + ' · หน้า ' + ref.page"></span>
+                                                    </div>
+                                                </template>
+                                            </div>
+                                        </div>
+                                    </template>
+                                    <!-- Manual folder: clickable PDF files, grouped by sub-folder -->
+                                    <template x-if="message.sender === 'bot' && message.folder && message.folder.length">
+                                        <div class="mt-2 space-y-2">
+                                            <template x-for="grp in folderGroups(message.folder)" :key="grp.category">
+                                                <div>
+                                                    <p class="text-[10px] sm:text-xs text-gray-500 font-medium mb-1">
+                                                        <span x-text="grp.category"></span>
+                                                        <span class="text-gray-300 font-normal" x-text="'(' + grp.files.length + ')'"></span>
+                                                    </p>
+                                                    <div class="flex flex-wrap gap-2">
+                                                        <template x-for="f in grp.files" :key="f.file">
+                                                            <a :href="manualFileUrl(f.file)" target="_blank" rel="noopener"
+                                                               :title="f.file + (f.pages ? ' — ' + f.pages + ' หน้า' : '')"
+                                                               class="inline-flex items-center gap-1 px-2 py-1 bg-white border border-gray-300 rounded text-[11px] hover:shadow-sm hover:border-indigo-400 transition">
+                                                                <span class="truncate max-w-[180px] sm:max-w-[240px]" x-text="f.file"></span>
+                                                            </a>
+                                                        </template>
+                                                    </div>
+                                                </div>
+                                            </template>
+                                        </div>
+                                    </template>
+                                    <!-- Related diagrams (parsed from [Diagram: file] tokens) -->
+                                    <template x-if="message.sender === 'bot' && message.content && diagramRefs(message.content).length">
+                                        <div class="mt-2">
+                                            <p class="text-[10px] sm:text-xs text-gray-400 mb-1">ไดอะแกรมที่เกี่ยวข้อง:</p>
+                                            <div class="flex flex-wrap gap-2">
+                                                <template x-for="(file, i) in diagramRefs(message.content)" :key="file">
+                                                    <img :src="diagramUrl(file)" loading="lazy" @error="imgBroke(diagramUrl(file))"
+                                                         @click="openLightbox(imgUrls(message), pageImages(message).length + i)"
+                                                         :title="file" style="cursor:pointer"
+                                                         class="h-24 sm:h-28 rounded border border-gray-300 hover:shadow-md transition-shadow object-contain bg-white">
+                                                </template>
+                                            </div>
+                                        </div>
+                                    </template>
+                                    <p class="text-[10px] sm:text-xs text-gray-500 mt-1" x-text="message.time"></p>
+                                    <!-- Feedback row (thumbs up/down + optional comment) — ADDED.
+                                         Shown only under real AI answers, and only once this
+                                         message has finished streaming. -->
+                                    <template x-if="message.sender === 'bot'
+                                                    && ['ai_response','manual_search','troubleshooting'].includes(message.type)
+                                                    && !(streaming && message.id === messages[messages.length-1].id)">
+                                        <div class="mt-1.5">
+                                            <template x-if="message.fbDone">
+                                                <p class="text-[10px] sm:text-xs text-green-600 flex items-center gap-1">
+                                                    <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg>
+                                                    <span>ขอบคุณสำหรับความคิดเห็นครับ</span>
+                                                </p>
+                                            </template>
+                                            <template x-if="!message.fbDone">
+                                                <div>
+                                                    <div class="flex items-center gap-1.5 sm:gap-2 flex-wrap">
+                                                        <span class="text-[10px] sm:text-xs text-gray-400">คำตอบนี้มีประโยชน์ไหม?</span>
+                                                        <button type="button" @click="pickRating(message, 'up')"
+                                                            :class="message.fbRating === 'up' ? 'text-green-600 bg-green-50 border-green-300' : 'text-gray-400 border-gray-200 hover:text-green-600 hover:bg-green-50'"
+                                                            class="p-1 border rounded-lg transition-colors" title="มีประโยชน์">
+                                                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 10h4.764a2 2 0 011.789 2.894l-3.5 7A2 2 0 0115.263 21h-4.017c-.163 0-.326-.02-.485-.06L7 20m7-10V5a2 2 0 00-2-2h-.095c-.5 0-.905.405-.905.905 0 .714-.211 1.412-.608 2.006L7 11v9m7-10h-2M7 20H5a2 2 0 01-2-2v-6a2 2 0 012-2h2.5"></path></svg>
+                                                        </button>
+                                                        <button type="button" @click="pickRating(message, 'down')"
+                                                            :class="message.fbRating === 'down' ? 'text-red-600 bg-red-50 border-red-300' : 'text-gray-400 border-gray-200 hover:text-red-600 hover:bg-red-50'"
+                                                            class="p-1 border rounded-lg transition-colors" title="ไม่มีประโยชน์">
+                                                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 14H5.236a2 2 0 01-1.789-2.894l3.5-7A2 2 0 017.737 3h4.017c.163 0 .326.02.485.06L17 4m-7 10v5a2 2 0 002 2h.095c.5 0 .905-.405.905-.905 0-.714.211-1.412.608-2.006L17 13V4m-7 10h2m5-10h2a2 2 0 012 2v6a2 2 0 01-2 2h-2.5"></path></svg>
+                                                        </button>
+                                                    </div>
+                                                    <div class="mt-3 flex items-center gap-2">
+                                                        <input type="text" x-model="message.fbComment"
+                                                            @keyup.enter="sendFeedback(message)"
+                                                            placeholder="ความคิดเห็นเพิ่มเติม (ไม่บังคับ)..."
+                                                            class="flex-1 min-w-0 px-2 py-1 border border-gray-300 rounded-lg text-[11px] sm:text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                                                        <button type="button" @click="sendFeedback(message)"
+                                                            :disabled="!message.fbRating && !(message.fbComment || '').trim()"
+                                                            class="px-2.5 py-1 bg-indigo-600 text-white text-[11px] sm:text-xs rounded-lg hover:bg-indigo-700 active:bg-indigo-800 disabled:bg-gray-300 disabled:cursor-not-allowed transition-colors shrink-0">
+                                                            ส่ง
+                                                        </button>
+                                                    </div>
+                                                    <p x-show="message.fbError" x-text="message.fbError" class="text-[10px] text-red-500 mt-1"></p>
+                                                </div>
+                                            </template>
+                                        </div>
+                                    </template>
+                                </div>
+                            </div>
+                        </template>
+
+                        <!-- Pre-fetch typing dots: brief window before fetch() resolves
+                             and the streaming bot bubble (with its own dots) appears. -->
+                        <div class="flex justify-start" x-show="loading && !streaming">
+                            <div class="bg-gray-100 rounded-lg px-3 sm:px-4 py-2">
+                                <div class="typing-dots"><span></span><span></span><span></span></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Input Area -->
+                    <div class="border-t px-3 sm:px-4 py-2 sm:py-3" style="padding-bottom: max(0.5rem, env(safe-area-inset-bottom));">
+                        <!-- Answer style selector (locked presets) -->
+                        <div class="mb-2 flex items-center gap-1.5">
+                            <span class="text-[10px] sm:text-xs text-gray-400 shrink-0">รูปแบบคำตอบ:</span>
+                            <div class="inline-flex rounded-lg border border-gray-200 overflow-hidden text-[11px] sm:text-xs">
+                                <button @click="answerStyle = 'concise'"
+                                    :class="answerStyle === 'concise' ? 'bg-indigo-600 text-white' : 'bg-white text-gray-600 hover:bg-gray-50'"
+                                    class="px-2.5 py-1 transition-colors">ตรงตัว</button>
+                                <button @click="answerStyle = 'detailed'"
+                                    :class="answerStyle === 'detailed' ? 'bg-indigo-600 text-white' : 'bg-white text-gray-600 hover:bg-gray-50'"
+                                    class="px-2.5 py-1 border-l border-gray-200 transition-colors">ละเอียด</button>
+                            </div>
+                        </div>
+                        <!-- Image preview row (staged image to send with the message) -->
+                        <div x-show="imagePreview || ocrMessage" class="mb-2 flex items-center gap-2">
+                            <template x-if="imagePreview">
+                                <div class="relative shrink-0">
+                                    <img :src="imagePreview" @click="openLightbox([imagePreview], 0)" title="กดดูรูปเต็ม" style="cursor:pointer"
+                                         class="h-16 w-16 object-cover rounded-lg border border-gray-300">
+                                    <button @click="clearImage()" title="ลบรูป" aria-label="ลบรูป"
+                                        class="absolute -top-2 -right-2 bg-red-600 text-white rounded-full w-5 h-5 flex items-center justify-center text-xs leading-none shadow hover:bg-red-700">✕</button>
+                                </div>
+                            </template>
+                            <div class="text-xs">
+                                <p x-show="ocrMessage" x-text="ocrMessage"
+                                   :class="ocrError ? 'text-red-600' : 'text-green-600'"></p>
+                            </div>
+                        </div>
+
+                        <!-- Quick-ask row — follow-up questions (left) · manual folder (right) -->
+                        <div x-show="!loading"
+                             class="mb-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+                            <!-- LEFT: code-specific follow-ups when an error is in context, else common asks (always shown) -->
+                            <div class="flex flex-wrap items-center gap-1.5">
+                                <span class="text-[11px] text-gray-400" x-text="lastErrorCode() ? ('ถามต่อ ' + lastErrorCode() + ':') : 'ถามด่วน:'"></span>
+                                <template x-for="s in (lastErrorCode() ? followups(lastErrorCode()) : commonAsks)" :key="s.q">
+                                    <button @click="appendInput(s.q)"
+                                            class="px-2.5 py-1 text-[11px] sm:text-xs rounded-full border border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 transition-colors"
+                                            x-text="s.label"></button>
+                                </template>
+                                <!-- ขอไฟล์ที่ติด tag Mechanism (ดึงตามรุ่นที่กำลังคุย) — quick ask ข้างๆ ตรวจสอบเบื้องต้น -->
+                                <button @click="askMechanism()"
+                                        title="ขอไฟล์ที่ติด tag Mechanism ของรุ่นที่กำลังคุย"
+                                        class="px-2.5 py-1 text-[11px] sm:text-xs rounded-full border border-fuchsia-200 bg-fuchsia-50 text-fuchsia-700 hover:bg-fuchsia-100 transition-colors">
+                                    ขอ Mechanism
+                                </button>
+                            </div>
+                            <!-- RIGHT: manual folder — works in per-manual AND รวม (all) mode.
+                                 รวม mode sends no scope, so pick a controller first (named in the text). -->
+                            <div class="flex flex-wrap items-center gap-1.5" x-show="manuals.length">
+                                <button @click="folderCtrl ? (folderCtrl = null) : (folderAskOpen = !folderAskOpen)"
+                                        class="px-2.5 py-1 text-[11px] sm:text-xs rounded-full border transition-colors"
+                                        :class="folderAskOpen ? 'border-emerald-400 bg-emerald-100 text-emerald-800' : 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'"
+                                        :title="folderCtrl ? 'กลับไปเลือกหุ่นยนต์' : 'ขอคู่มือ'">
+                                    <span x-text="folderCtrl ? '‹ เลือกใหม่' : 'ขอคู่มือ'"></span>
+                                    <span x-show="!folderCtrl" x-text="folderAskOpen ? '◂' : '▸'"></span>
+                                </button>
+                                <!-- รวม mode, step 1: choose which controller -->
+                                <template x-for="m in manuals" :key="'mc-'+m.value">
+                                    <button x-show="folderAskOpen && !selectedManual && !folderCtrl"
+                                            @click="folderCtrl = m"
+                                            class="px-2.5 py-1 text-[11px] sm:text-xs rounded-full border border-emerald-200 bg-white text-emerald-700 hover:bg-emerald-50 transition-colors"
+                                            x-text="m.model"></button>
+                                </template>
+                                <!-- step 2 (or per-manual mode): choose a category -->
+                                <span x-show="folderAskOpen && folderCtrl" class="text-[11px] text-emerald-700 font-medium" x-text="folderCtrl ? folderCtrl.model + ' ›' : ''"></span>
+                                <template x-for="c in folderCats" :key="'cat-'+c.cat">
+                                    <button x-show="folderAskOpen && (selectedManual || folderCtrl)"
+                                            @click="askFolder(c.cat, folderCtrl)"
+                                            class="px-2.5 py-1 text-[11px] sm:text-xs rounded-full border border-emerald-200 bg-white text-emerald-700 hover:bg-emerald-50 transition-colors"
+                                            x-text="c.label"></button>
+                                </template>
+                            </div>
+                        </div>
+
+                        <div class="flex space-x-2">
+                            <!-- Hidden image input — no `capture`, so the OS picker
+                                 offers BOTH "Take Photo" and "Photo Library". -->
+                            <input type="file" accept="image/*" class="hidden"
+                                   x-ref="imageInput" @change="handleImageSelect($event)">
+                            <!-- Camera / gallery button -->
+                            <button
+                                @click="$refs.imageInput.click()"
+                                :disabled="loading"
+                                title="ถ่ายรูป หรือ เลือกจากแกลเลอรี"
+                                class="px-3 py-2.5 sm:py-2 bg-gray-100 text-gray-600 rounded-lg hover:bg-gray-200 active:bg-gray-300 disabled:opacity-50 disabled:cursor-not-allowed transition-colors shrink-0"
+                            >
+                                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"></path>
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z"></path>
+                                </svg>
+                            </button>
+                            <input
+                                type="text"
+                                x-ref="chatInput"
+                                x-model="input"
+                                @keyup.enter="sendMessage()"
+                                placeholder="กรอกคำถามหรือ error code..."
+                                class="flex-1 min-w-0 px-3 sm:px-4 py-2.5 sm:py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                            >
+                            <button
+                                @click="sendMessage()"
+                                :disabled="loading || (!input.trim() && !pendingImage)"
+                                class="px-4 sm:px-6 py-2.5 sm:py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 active:bg-indigo-800 disabled:bg-gray-400 disabled:cursor-not-allowed transition-colors shrink-0"
+                            >
+                                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8"></path>
+                                </svg>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+    <!-- Lightbox image viewer (in-app: closeable, swipe/arrow to navigate) -->
+    <div class="lb-overlay" x-show="lightbox.open" x-cloak
+         role="dialog" aria-modal="true" aria-label="ดูรูปภาพเต็มจอ" x-effect="manageTrap(lightbox.open, $el)"
+         @click="closeLightbox()" @keydown.escape.window="closeLightbox()"
+         @keydown.arrow-right.window="lbNext()" @keydown.arrow-left.window="lbPrev()">
+        <button class="lb-btn lb-x" @click.stop="closeLightbox()" title="ปิด" aria-label="ปิด">&times;</button>
+        <button class="lb-btn lb-prev" x-show="lightbox.images.length > 1" @click.stop="lbPrev()" title="ก่อนหน้า" aria-label="รูปก่อนหน้า">&#8249;</button>
+        <img class="lb-img" :src="lightbox.images[lightbox.index]" @click.stop alt="รูปภาพอ้างอิงจากคู่มือ"
+             @error="imgBroke(lightbox.images[lightbox.index])"
+             @touchstart="lbTouchStart($event)" @touchend="lbTouchEnd($event)">
+        <button class="lb-btn lb-next" x-show="lightbox.images.length > 1" @click.stop="lbNext()" title="ถัดไป" aria-label="รูปถัดไป">&#8250;</button>
+        <div class="lb-count" x-show="lightbox.images.length > 1" x-text="(lightbox.index + 1) + ' / ' + lightbox.images.length"></div>
+    </div>
+
+    </main>
+</div>
+
+<div id="demo-badge" style="position:fixed;right:12px;bottom:12px;z-index:9999;
+     pointer-events:none;opacity:1;transition:opacity .6s ease;
+     font:500 12px/1.35 system-ui,-apple-system,'Segoe UI',sans-serif;
+     background:#0f1830;color:#e2e8f0;border:1px solid rgba(255,255,255,.15);
+     border-radius:10px;padding:8px 12px;box-shadow:0 4px 16px rgba(0,0,0,.25);
+     max-width:240px">
+  <strong style="color:#a5b4fc">DEMO</strong> — หน้าตัวอย่างแบบ static<br>
+  <span style="color:#94a3b8">ข้อมูลเป็นตัวอย่าง ไม่ได้ต่อเซิร์ฟเวอร์จริง</span>
+</div>
+<script>
+  document.title = '[DEMO] ' + document.title;
+  setTimeout(function () {
+    var b = document.getElementById('demo-badge');
+    if (!b) return;
+    b.style.opacity = '0';
+    setTimeout(function () { b.remove(); }, 700);
+  }, 7000);
+</script>
+</body>
+</html>

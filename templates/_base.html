@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+{# Base layout — ทุกหน้า extend ไฟล์นี้. Shell = sidebar (ยุบได้) + top bar + content.
+   blocks:
+     title         — ชื่อแท็บ (default "Hozenjung AI")
+     head_scripts  — JS ของหน้า ที่ต้องโหลด "ก่อน" Alpine
+     alpine        — override เป็นค่าว่างสำหรับหน้าที่ไม่ใช้ Alpine (login)
+     head_extra    — <style>/<script> เพิ่มเติมท้าย head
+     body_class    — class ของ <body> (default canvas สีเทาอ่อน)
+     body_attrs    — attribute เพิ่ม เช่น x-data=... x-cloak (ขึ้นต้นด้วย space)
+     nav           — sidebar/drawer (default include _nav.html); login = ว่าง
+     wrapper_attrs — attribute ของกล่องเนื้อหา (คุม margin-left ตาม sidebar); login override
+     topbar        — แถบบน (title/subtitle/plant/bell/user); login = ว่าง
+     page_title    — หัวข้อหน้าใน top bar
+     page_subtitle — คำอธิบายย่อยใน top bar
+     main_class    — padding ของ <main>
+     content       — เนื้อหาทั้งหมดของหน้า #}
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}Hozenjung AI{% endblock %}</title>
+    <link rel="stylesheet" href="{{ request.scope.root_path }}/static/css/tailwind.css?v={{ asset_version }}">
+    {% block head_scripts %}{% endblock %}
+    {% block alpine %}<script src="{{ request.scope.root_path }}/static/js/alpine.min.js?v={{ asset_version }}" defer></script>{% endblock %}
+    <style>
+        /* Self-hosted Noto Sans Thai (bundled in tailwind.css) is the primary face so
+           Thai tone marks render everywhere; Latin falls back to the system UI stack. */
+        body { font-family: 'Noto Sans Thai', system-ui, -apple-system, 'Segoe UI', Roboto, 'Sarabun', 'Leelawadee UI', 'Tahoma', sans-serif; }
+        /* Same opacity-only reveal as <main> (.page-in) so every page + section
+           animates identically. No transform + no 'both' fill → never breaks
+           fixed-position modals (no permanent containing block / stacking context). */
+        .fade-in { animation: fadeIn 0.25s ease-out; }
+        @keyframes fadeIn { from { opacity:0; } to { opacity:1; } }
+        [x-cloak] { display: none !important; }
+        /* Canvas colour on <html> so navigations never flash white before the body paints. */
+        html { background-color: #f1f5f9; }
+        /* Fast per-page reveal: <main> fades in on each page load. NOT cross-document
+           View Transitions — those froze the old page during navigation and, with
+           x-cloak (content hidden until Alpine), sometimes snapshotted a BLANK new page
+           → the intermittent flicker on heavier pages (documents) + the laggy feel.
+           This fades ONLY the content (a plain opacity transition, so no persistent
+           stacking context) — sidebar + top bar stay put and modals are unaffected.
+           .js gate → if scripts fail, content still shows (never stuck hidden). */
+        html.js main { opacity: 0; transition: opacity 0.18s ease-out; }
+        html.js.mtn-in main { opacity: 1; }
+        @media (prefers-reduced-motion: reduce) { html.js main { opacity: 1; transition: none; } }
+    </style>
+    <script nonce="{{ request.state.csp_nonce }}">
+        // Mark JS available (gates the content-reveal CSS) + fade <main> in once ready.
+        document.documentElement.classList.add('js');
+        (function () {
+            var reveal = function () { document.documentElement.classList.add('mtn-in'); };
+            // App pages: reveal right after Alpine settles (content + modals resolved).
+            document.addEventListener('alpine:initialized', function () { requestAnimationFrame(reveal); });
+            // Fallbacks: login (no Alpine) + a hard timeout so content is never stuck hidden.
+            window.addEventListener('load', reveal);
+            setTimeout(reveal, 1200);
+        })();
+    </script>
+    {% block head_extra %}{% endblock %}
+</head>
+<body class="{% block body_class %}bg-slate-100 min-h-screen text-slate-800{% endblock %}"{% block body_attrs %}{% endblock %}>
+{% block nav %}
+    {% include "_nav.html" %}
+{% endblock %}
+<div {% block wrapper_attrs %}class="min-h-screen transition-[margin] duration-200" :class="($store.nav && $store.nav.collapsed) ? 'lg:ml-20' : 'lg:ml-64'"{% endblock %}>
+    {% block topbar %}
+    <header class="sticky top-0 z-30 bg-white/90 backdrop-blur border-b border-slate-200">
+        <div class="flex items-center gap-2 sm:gap-3 px-4 sm:px-6 h-16">
+            <button class="lg:hidden -ml-1 btn-ghost" @click="$store.nav.open = true" aria-label="เมนู" title="เมนู">
+                <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"></path></svg>
+            </button>
+            <div class="min-w-0 flex-1">
+                <h1 class="text-base sm:text-xl font-bold text-slate-800 truncate leading-tight">{% block page_title %}Hozenjung AI{% endblock %}</h1>
+                <p class="hidden sm:block text-xs text-slate-500 truncate">{% block page_subtitle %}{% endblock %}</p>
+            </div>
+            <!-- Plant selector (static decoration — ยังไม่มีระบบหลายโรงงานจริง) -->
+            <div class="hidden md:flex items-center gap-2 px-3 py-2 rounded-xl border border-slate-200 bg-white text-sm text-slate-600">
+                <svg class="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4"></path></svg>
+                <span>Plant : Demo Plant</span>
+            </div>
+            <!-- Notifications — live system status (RAG readiness / documents / data) -->
+            <div x-data="notifBell()" x-init="refresh()" class="relative">
+                <button @click="toggle()" class="relative btn-ghost" :aria-label="'การแจ้งเตือน' + (count ? ' (' + count + ')' : '')" title="การแจ้งเตือน">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"></path></svg>
+                    <span x-show="count > 0" x-cloak class="absolute top-1 right-1 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[10px] font-semibold grid place-items-center" x-text="count"></span>
+                </button>
+                <div x-show="open" x-cloak @click.outside="open = false" @keydown.escape.window="open = false"
+                     x-transition:enter="transition ease-out duration-150" x-transition:enter-start="opacity-0 -translate-y-1" x-transition:enter-end="opacity-100 translate-y-0"
+                     class="absolute right-0 mt-2 w-96 max-w-[calc(100vw-1.5rem)] app-card overflow-hidden z-50">
+                    <div class="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
+                        <p class="font-semibold text-slate-800 text-sm">การแจ้งเตือน</p>
+                        <button @click="refresh()" class="text-xs text-indigo-600 hover:underline">รีเฟรช</button>
+                    </div>
+                    <div class="max-h-80 overflow-y-auto divide-y divide-slate-100">
+                        <div x-show="loading" class="p-4 text-center text-sm text-slate-400">กำลังโหลด...</div>
+                        <template x-for="n in items" :key="n.id">
+                            <div class="flex items-start gap-3 px-4 py-3">
+                                <span class="w-8 h-8 rounded-lg grid place-items-center shrink-0" :class="n.tone">
+                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" :d="iconPath(n.icon)"></path></svg>
+                                </span>
+                                <div class="min-w-0">
+                                    <p class="text-sm text-slate-700 leading-snug" x-text="n.title"></p>
+                                    <p class="text-xs text-slate-400 mt-0.5 leading-snug" x-text="n.detail"></p>
+                                </div>
+                            </div>
+                        </template>
+                        <div x-show="!loading && items.length === 0" class="p-4 text-center text-sm text-slate-400">ไม่มีการแจ้งเตือน</div>
+                    </div>
+                </div>
+            </div>
+            <!-- User + role (role wired to $store.nav.role) -->
+            <div class="flex items-center gap-2 pl-1 sm:pl-3 sm:border-l sm:border-slate-200">
+                <div class="w-9 h-9 rounded-full bg-indigo-100 text-indigo-700 grid place-items-center shrink-0">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"></path></svg>
+                </div>
+                <div class="hidden sm:block leading-tight">
+                    <p class="text-sm font-medium text-slate-700" x-text="($store.nav && $store.nav.role === 'admin') ? 'ผู้ดูแลระบบ' : 'ผู้ใช้งาน'">ผู้ใช้งาน</p>
+                    <p class="text-[11px] text-slate-400">Hozenjung AI</p>
+                </div>
+            </div>
+        </div>
+    </header>
+    {% endblock %}
+    <main class="{% block main_class %}px-4 sm:px-6 py-5{% endblock %}">
+        {% block content %}{% endblock %}
+    </main>
+</div>
+</body>
+</html>

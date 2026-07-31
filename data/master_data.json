@@ -1,0 +1,29 @@
+{
+  "types": [
+    "Burner & Booth Controller",
+    "Inverter",
+    "PLC",
+    "Robot Controller",
+    "SDC Controller"
+  ],
+  "brands": [
+    "ABB",
+    "Allen Bradley",
+    "Azbil",
+    "Fanuc",
+    "Kawasaki",
+    "Mitsubishi",
+    "Nachi",
+    "Siemens",
+    "Yaskawa"
+  ],
+  "models": [],
+  "categories": [
+    "Diagram",
+    "Knowledge",
+    "Maintenance",
+    "Manual",
+    "Parameter",
+    "Troubleshooting"
+  ]
+}

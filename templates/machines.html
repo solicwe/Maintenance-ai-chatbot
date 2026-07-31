@@ -1,0 +1,821 @@
+{% extends "_base.html" %}
+{% block page_title %}เครื่องจักร (Machine){% endblock %}
+{% block page_subtitle %}รายการเครื่องจักรจาก MC List — ค้นหา ดู QR และผูกตัวควบคุม{% endblock %}
+{% block title %}เครื่องจักร - Hozenjung AI{% endblock %}
+{% block body_attrs %} x-data="machinesPage()" x-cloak{% endblock %}
+{% block content %}
+
+{#- Searchable dropdown (combobox) สำหรับตัวกรอง: หน้าตาเหมือน select เดิม แต่กดแล้ว
+    มีช่องพิมพ์ค้นหา + ลิสต์ตัวเลือก (จาก facets แบบ cascading พร้อมจำนวนเครื่อง).
+    จำเป็นกับ field ที่มีตัวเลือกหลักร้อย/พัน (Line 644 · Family 1.2k · Doc Code 1.4k) -#}
+{% macro facet_combo(field, placeholder) -%}
+<div x-data="{ open: false, term: '' }" @click.outside="open = false" @keydown.escape.window="open = false" class="relative">
+    <button type="button"
+            @click="open = !open; term = ''; if (open) $nextTick(() => $refs.search.focus())"
+            class="w-full flex items-center justify-between gap-1.5 px-3 py-2.5 rounded-xl border bg-white text-sm transition-colors"
+            :class="f.{{ field }} ? 'border-indigo-300 text-indigo-700' : 'border-slate-200 text-slate-600 hover:border-slate-300'">
+        <span class="truncate" x-text="f.{{ field }} || '{{ placeholder }}'"></span>
+        <svg class="w-4 h-4 shrink-0 text-slate-400 transition-transform" :class="open ? 'rotate-180' : ''" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg>
+    </button>
+    <div x-show="open" x-cloak x-transition.opacity
+         class="absolute left-0 z-40 mt-1 w-full min-w-[230px] app-card overflow-hidden shadow-lg">
+        <div class="p-2 border-b border-slate-100">
+            <input x-ref="search" x-model="term" type="text" placeholder="พิมพ์เพื่อค้นหา..."
+                   class="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 text-sm outline-none focus:ring-2 focus:ring-indigo-500">
+        </div>
+        <div class="max-h-60 overflow-y-auto text-sm py-1">
+            <button type="button" @click="f.{{ field }} = ''; open = false; search()"
+                    class="w-full text-left px-3 py-2 hover:bg-slate-50"
+                    :class="!f.{{ field }} ? 'text-indigo-700 font-medium' : 'text-slate-500'">{{ placeholder }}</button>
+            <template x-for="o in (facets.{{ field }} || []).filter(x => !term || x[0].toLowerCase().includes(term.toLowerCase()))" :key="o[0]">
+                <button type="button" @click="f.{{ field }} = o[0]; open = false; search()"
+                        class="w-full text-left px-3 py-2 hover:bg-indigo-50 flex items-center justify-between gap-2"
+                        :class="f.{{ field }} === o[0] ? 'bg-indigo-50/70 text-indigo-700 font-medium' : 'text-slate-700'">
+                    <span class="truncate" x-text="o[0]"></span>
+                    <span class="text-xs text-slate-400 shrink-0" x-text="o[1].toLocaleString()"></span>
+                </button>
+            </template>
+            <div x-show="term && !(facets.{{ field }} || []).some(x => x[0].toLowerCase().includes(term.toLowerCase()))"
+                 class="px-3 py-3 text-xs text-slate-400 text-center">ไม่พบตัวเลือกที่ตรงกับคำค้น</div>
+        </div>
+    </div>
+</div>
+{%- endmacro %}
+
+    <div class="max-w-7xl mx-auto space-y-5">
+
+        <!-- Loading -->
+        <div x-show="loading" class="flex items-center justify-center gap-2 py-16 text-slate-400">
+            <svg class="w-5 h-5 animate-spin" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path></svg>
+            <span class="text-sm">กำลังโหลดข้อมูล...</span>
+        </div>
+
+        <!-- ===== MACHINE LIST (from MC mirror) ===== -->
+        <div x-show="!loading && !selected" class="space-y-4">
+
+            <!-- Search + filters + bulk actions -->
+            <div class="flex flex-col lg:flex-row lg:items-center gap-3">
+                <div class="relative flex-1 lg:max-w-sm">
+                    <input type="text" x-model="q" @input.debounce.350ms="search()"
+                           placeholder="ค้นหา MC Code / ชื่อ / Shop / Family..."
+                           class="w-full pl-4 pr-9 py-2.5 rounded-xl border border-slate-200 bg-white text-sm outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition">
+                    <button x-show="q" @click="q=''; search()" class="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-300 hover:text-slate-500" aria-label="ล้างคำค้น">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+                    </button>
+                </div>
+                <div class="w-44 shrink-0">{{ facet_combo('shop', 'ทุก Shop') }}</div>
+                <select x-model="linkedF" @change="search()"
+                        class="px-3 py-2.5 rounded-xl border border-slate-200 bg-white text-sm outline-none focus:ring-2 focus:ring-indigo-500">
+                    <option value="">ทั้งหมด</option>
+                    <option value="1">ผูกตัวควบคุมแล้ว</option>
+                    <option value="0">ยังไม่ผูก</option>
+                </select>
+                <button @click="showFilters = !showFilters"
+                        class="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl border text-sm transition-colors"
+                        :class="showFilters || extraFilterCount ? 'border-indigo-300 bg-indigo-50 text-indigo-700' : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z"></path></svg>
+                    ตัวกรอง
+                    <span x-show="extraFilterCount" x-cloak class="min-w-[18px] h-[18px] px-1 rounded-full bg-indigo-600 text-white text-[10px] font-semibold grid place-items-center" x-text="extraFilterCount"></span>
+                </button>
+                <p class="text-sm text-slate-500 shrink-0" x-text="'พบ ' + total.toLocaleString() + ' เครื่อง'"></p>
+                <div class="flex-1"></div>
+                <!-- Bulk actions (admin) -->
+                <div x-show="$store.nav && $store.nav.isAdmin" x-cloak class="flex items-center gap-2 flex-wrap">
+                    <span x-show="selCount > 0" class="chip bg-indigo-50 text-indigo-700">
+                        <span x-text="'เลือก ' + selCount + ' เครื่อง'"></span>
+                        <button @click="sel = {}" class="ml-1 text-indigo-400 hover:text-rose-500" title="ล้างที่เลือก">
+                            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+                        </button>
+                    </span>
+                    <button x-show="selCount > 0" @click="openCtrlBulk()"
+                            class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-indigo-600 text-white text-sm font-medium hover:bg-indigo-700 transition-colors">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 3v2m6-2v2M9 19v2m6-2v2M5 9H3m2 6H3m18-6h-2m2 6h-2M7 19h10a2 2 0 002-2V7a2 2 0 00-2-2H7a2 2 0 00-2 2v10a2 2 0 002 2z"></path></svg>
+                        <span x-text="'ผูกตัวควบคุม (' + selCount + ')'"></span>
+                    </button>
+                    <!-- Export ปุ่มเดียว — ระบบเลือก scope เอง: มีติ้ก → เฉพาะที่ติ้ก,
+                         ไม่มีติ้ก → ทุกเครื่องตามตัวกรองปัจจุบัน (เกิน 300 ใบแบ่งไฟล์อัตโนมัติ) -->
+                    <button @click="exportPdf(selCount > 0 ? 'selected' : 'filter')"
+                            :disabled="exporting || (selCount === 0 && total === 0)"
+                            class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border text-sm font-medium disabled:opacity-50 transition-colors"
+                            :class="selCount > 0 ? 'border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100' : 'border-slate-200 bg-white text-slate-700 hover:border-indigo-300 hover:text-indigo-600'"
+                            :title="selCount > 0 ? ('Export เฉพาะ ' + selCount.toLocaleString() + ' เครื่องที่ติ้กไว้')
+                                                 : ('Export ทุกเครื่องตามตัวกรองปัจจุบัน (' + total.toLocaleString() + ' เครื่อง)')">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg>
+                        <span x-text="exporting ? ('กำลังสร้าง PDF...' + (exportProgress ? ' (' + exportProgress + ')' : ''))
+                                                : (selCount > 0 ? 'Export PDF (' + selCount.toLocaleString() + ')' : 'Export PDF')"></span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- ตัวกรองเพิ่มเติม (cascading: ตัวเลือกแคบลงตามตัวกรองอื่น + จำนวนเครื่อง) -->
+            <div x-show="showFilters" x-cloak x-transition.opacity
+                 class="app-card p-3 sm:p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
+                <div>
+                    <span class="block text-[11px] font-medium text-slate-400 mb-1">Line</span>
+                    {{ facet_combo('line', 'ทั้งหมด') }}
+                </div>
+                <div>
+                    <span class="block text-[11px] font-medium text-slate-400 mb-1">Process</span>
+                    {{ facet_combo('process', 'ทั้งหมด') }}
+                </div>
+                <div>
+                    <span class="block text-[11px] font-medium text-slate-400 mb-1">Family</span>
+                    {{ facet_combo('family', 'ทั้งหมด') }}
+                </div>
+                <div>
+                    <span class="block text-[11px] font-medium text-slate-400 mb-1">PM Doc Code</span>
+                    {{ facet_combo('doc_code', 'ทั้งหมด') }}
+                </div>
+                <div class="flex items-end gap-2">
+                    <div class="flex-1">
+                        <span class="block text-[11px] font-medium text-slate-400 mb-1">Rank</span>
+                        {{ facet_combo('rank', 'ทั้งหมด') }}
+                    </div>
+                    <button x-show="extraFilterCount || f.shop || linkedF" x-cloak @click="clearFilters()"
+                            class="shrink-0 px-3 py-2.5 rounded-lg text-sm text-slate-500 hover:text-rose-600 hover:bg-rose-50 transition-colors"
+                            title="ล้างตัวกรองทั้งหมด">ล้าง</button>
+                </div>
+            </div>
+
+            <!-- Empty -->
+            <div x-show="machines.length === 0" class="text-center py-16">
+                <svg class="w-14 h-14 mx-auto text-slate-300 mb-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z"></path></svg>
+                <p class="text-slate-500" x-text="q ? 'ไม่พบเครื่องจักรที่ตรงกับ “' + q + '”' : 'ยังไม่มีข้อมูลเครื่องจักรใน MC List'"></p>
+            </div>
+
+            <!-- ติ้กครบหน้านี้แล้ว + ยังมีหน้าอื่น → เสนอ "เลือกทั้งหมดตามตัวกรอง" (ข้ามหน้า)
+                 แบบเดียวกับ Gmail — แก้ปัญหา checkbox หัวตารางที่เลือกได้แค่หน้าปัจจุบัน -->
+            <div x-show="$store.nav && $store.nav.isAdmin && pageAllSelected && total > machines.length && selCount < total"
+                 x-cloak class="rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-2.5 text-sm text-indigo-800 flex flex-wrap items-center gap-x-2 gap-y-1">
+                <span x-text="'ติ้กแล้ว ' + selCount.toLocaleString() + ' เครื่อง (เฉพาะที่เห็น)'"></span>
+                <button @click="selectAllMatching()" :disabled="selectingAll"
+                        class="font-semibold underline underline-offset-2 hover:no-underline disabled:opacity-50"
+                        x-text="selectingAll ? 'กำลังเลือก...' : ('เลือกทั้งหมด ' + total.toLocaleString() + ' เครื่องที่ตรงตัวกรอง')"></button>
+            </div>
+
+            <!-- Table — ติ้กผูกตัวควบคุมได้ในแถวเลย ไม่ต้องเปิดทีละเครื่อง.
+                 min-height กันความสูงหด (หน้าสุดท้ายสั้น) → แถบเปลี่ยนหน้าอยู่ที่เดิม กดรัว ๆ ได้ -->
+            <div x-show="machines.length > 0" class="app-card overflow-x-auto"
+                 :style="'min-height:' + (limit * 45 + 84) + 'px'">
+                <table class="min-w-full text-sm">
+                    <thead>
+                        <tr class="border-b border-slate-200 text-left text-xs text-slate-500">
+                            <th x-show="$store.nav && $store.nav.isAdmin" x-cloak class="px-3 py-2.5 w-10">
+                                <input type="checkbox" :checked="pageAllSelected" @change="togglePage()"
+                                       class="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
+                                       title="เลือกทั้งหน้านี้">
+                            </th>
+                            <th class="px-3 py-2.5 font-medium">MC Code</th>
+                            <th class="px-3 py-2.5 font-medium">ชื่อเครื่อง</th>
+                            <th class="px-3 py-2.5 font-medium hidden md:table-cell">Shop</th>
+                            <th class="px-3 py-2.5 font-medium">ตัวควบคุม</th>
+                            <th class="px-3 py-2.5 font-medium text-right w-28">จัดการ</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-100">
+                        <template x-for="m in machines" :key="m.mc_code">
+                            <tr class="h-[45px] hover:bg-slate-50/70 transition-colors"
+                                :class="sel[m.mc_code] ? 'bg-indigo-50/50' : ''">
+                                <td x-show="$store.nav && $store.nav.isAdmin" x-cloak class="px-3 py-1.5">
+                                    <input type="checkbox" :checked="!!sel[m.mc_code]" @change="toggleSel(m)"
+                                           class="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer">
+                                </td>
+                                <td class="px-3 py-1.5 whitespace-nowrap">
+                                    <button @click="open(m)" class="font-mono text-xs font-bold text-teal-700 bg-teal-50 px-1.5 py-0.5 rounded hover:bg-teal-100"
+                                            x-text="m.mc_code" title="เปิดรายละเอียดเครื่อง"></button>
+                                </td>
+                                <td class="px-3 py-1.5 max-w-[220px]">
+                                    <button @click="open(m)" class="block w-full text-left text-slate-800 truncate hover:text-indigo-600"
+                                            x-text="m.name || '—'" :title="m.name"></button>
+                                </td>
+                                <td class="px-3 py-1.5 text-slate-500 whitespace-nowrap hidden md:table-cell" x-text="m.shop || '-'"></td>
+                                <td class="px-3 py-1.5">
+                                    <div class="flex items-center gap-1 flex-wrap">
+                                        <template x-for="(c, i) in (m.controllers || [])" :key="i">
+                                            <span class="chip bg-indigo-50 text-indigo-700" x-text="c.model"
+                                                  :title="c.doc_type + ' / ' + c.brand + ' / ' + c.model"></span>
+                                        </template>
+                                        <span x-show="!(m.controllers || []).length" class="text-xs text-slate-300">—</span>
+                                        <!-- ติ้กผูกได้ทันทีจากแถวนี้ (admin) -->
+                                        <button x-show="$store.nav && $store.nav.isAdmin" x-cloak @click="openCtrlOne(m)"
+                                                class="w-6 h-6 grid place-items-center rounded-md border border-dashed border-slate-300 text-slate-400 hover:border-indigo-400 hover:text-indigo-600 transition-colors"
+                                                title="ติ้กเลือกตัวควบคุมของเครื่องนี้">
+                                            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path></svg>
+                                        </button>
+                                    </div>
+                                </td>
+                                <td class="px-3 py-1.5">
+                                    <div class="flex items-center justify-end gap-1">
+                                        <button @click="openQr(m)" class="p-1.5 rounded-md text-slate-400 hover:text-indigo-600 hover:bg-indigo-50" title="QR Code">
+                                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4.01M16 16h.01M4 4h4v4H4V4zm12 0h4v4h-4V4zM4 16h4v4H4v-4z"></path></svg>
+                                        </button>
+                                        <button @click="open(m)" class="p-1.5 rounded-md text-slate-400 hover:text-indigo-600 hover:bg-indigo-50" title="เปิดรายละเอียด">
+                                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path></svg>
+                                        </button>
+                                    </div>
+                                </td>
+                            </tr>
+                        </template>
+                    </tbody>
+                </table>
+            </div>
+
+            <!-- Pagination (matches the /sources dashboard; keeps scroll position) -->
+            <div x-show="total > limit" class="flex flex-col sm:flex-row items-center justify-between gap-2 pt-2 text-xs text-slate-500">
+                <span x-text="'แสดง ' + (offset + 1) + '–' + Math.min(offset + limit, total) + ' จาก ' + total.toLocaleString() + ' เครื่อง'"></span>
+                <div class="flex items-center gap-1">
+                    <button @click="goPage(1)" :disabled="curPage <= 1"
+                            class="px-2.5 py-1 border border-slate-300 rounded hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed">« แรก</button>
+                    <button @click="goPage(curPage - 1)" :disabled="curPage <= 1"
+                            class="px-2.5 py-1 border border-slate-300 rounded hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed">ก่อนหน้า</button>
+                    <input type="number" min="1" :max="pageCount" x-model.number="jumpPage" @keydown.enter="goPage(jumpPage)"
+                           class="w-16 border border-slate-300 rounded px-1.5 py-1 text-center focus:ring-indigo-500 focus:border-indigo-500"
+                           :placeholder="curPage + ' / ' + pageCount" title="พิมพ์เลขหน้าแล้วกด Enter" aria-label="ไปหน้า">
+                    <button @click="goPage(curPage + 1)" :disabled="curPage >= pageCount"
+                            class="px-2.5 py-1 border border-slate-300 rounded hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed">ถัดไป</button>
+                    <button @click="goPage(pageCount)" :disabled="curPage >= pageCount"
+                            class="px-2.5 py-1 border border-slate-300 rounded hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed">สุดท้าย »</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- ===== MACHINE HUB (one machine) ===== -->
+        <div x-show="!loading && selected" class="space-y-5">
+
+            <button @click="selected = null; editingCtrl = false"
+                    class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-800 shadow-sm transition-colors" title="กลับ">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"></path></svg>
+                <span class="text-sm font-medium">กลับไปรายการ</span>
+            </button>
+
+            <!-- Machine info -->
+            <div class="app-card p-4 sm:p-5">
+                <div class="flex flex-col sm:flex-row sm:items-center gap-4">
+                    <div class="bg-teal-100 p-3 rounded-xl shrink-0 self-start">
+                        <svg class="w-7 h-7 sm:w-8 sm:h-8 text-teal-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z"></path></svg>
+                    </div>
+                    <div class="flex-1 min-w-0">
+                        <span class="font-mono font-bold text-teal-700 bg-teal-50 px-2 py-0.5 rounded text-sm" x-text="selected?.mc_code"></span>
+                        <h2 class="text-base sm:text-lg font-bold text-slate-800 mt-1.5" x-text="selected?.name || '—'"></h2>
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-x-4 gap-y-1 mt-2 text-sm">
+                            <div class="flex gap-1.5"><span class="text-slate-400 shrink-0">Shop</span><span class="text-slate-700 truncate" x-text="selected?.shop || '-'"></span></div>
+                            <div class="flex gap-1.5"><span class="text-slate-400 shrink-0">Family</span><span class="text-slate-700 truncate" x-text="selected?.family || '-'"></span></div>
+                            <div class="flex gap-1.5"><span class="text-slate-400 shrink-0">Maker</span><span class="text-slate-700 truncate" x-text="selected?.maker || '-'"></span></div>
+                        </div>
+                    </div>
+                    <button @click="openQr(selected)" class="shrink-0 flex flex-col items-center gap-1 px-3 py-2 text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors self-start" title="QR Code (MC Code)">
+                        <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4.01M16 16h.01M4 4h4v4H4V4zm12 0h4v4h-4V4zM4 16h4v4H4v-4z"></path></svg>
+                        <span class="text-[11px] font-medium">QR</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Controllers heading -->
+            <div class="flex items-center gap-2">
+                <svg class="w-5 h-5 text-indigo-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 3v2m6-2v2M9 19v2m6-2v2M5 9H3m2 6H3m18-6h-2m2 6h-2M7 19h10a2 2 0 002-2V7a2 2 0 00-2-2H7a2 2 0 00-2 2v10a2 2 0 002 2zM9 9h6v6H9V9z"></path></svg>
+                <h3 class="text-sm sm:text-lg font-bold text-slate-800">ตัวควบคุมในเครื่องนี้</h3>
+                <span class="text-xs font-normal text-slate-400" x-text="'(' + (selected?.controllers?.length || 0) + ')'"></span>
+                <div class="flex-1"></div>
+                <button x-show="$store.nav && $store.nav.isAdmin && !editingCtrl" x-cloak @click="startEditCtrl()"
+                        class="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm rounded-lg border border-slate-200 bg-white text-slate-600 hover:text-indigo-600 hover:border-indigo-300 transition-colors">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"></path></svg>
+                    จัดการตัวควบคุม
+                </button>
+            </div>
+
+            <!-- Controllers: view -->
+            <div x-show="!editingCtrl">
+                <div x-show="(selected?.controllers?.length || 0) === 0" class="app-card p-8 text-center text-sm text-slate-400">
+                    ยังไม่ได้ผูกตัวควบคุมกับเครื่องนี้
+                    <template x-if="$store.nav && $store.nav.isAdmin"><span> — กด “จัดการตัวควบคุม” เพื่อเพิ่ม</span></template>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
+                    <template x-for="(c, idx) in (selected?.controllers ?? [])" :key="idx">
+                        <a :href="chatUrl(selected, c)" class="group app-card hover:shadow-lg hover:-translate-y-0.5 transition-all duration-200 ease-out overflow-hidden">
+                            <div class="bg-gradient-to-r from-indigo-500 to-indigo-700 px-4 py-3 text-white flex items-center gap-3">
+                                <div class="bg-white/20 p-2 rounded-lg shrink-0">
+                                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg>
+                                </div>
+                                <div class="min-w-0">
+                                    <p class="font-bold text-sm truncate" x-text="c.model"></p>
+                                    <p class="text-xs text-indigo-100 truncate" x-text="c.brand"></p>
+                                </div>
+                            </div>
+                            <div class="p-4">
+                                <div class="space-y-1.5 mb-4 text-sm">
+                                    <div class="flex"><span class="text-slate-400 w-14 shrink-0">ประเภท</span><span class="font-medium text-slate-700 truncate" x-text="c.doc_type"></span></div>
+                                    <div class="flex"><span class="text-slate-400 w-14 shrink-0">ยี่ห้อ</span><span class="font-medium text-slate-700 truncate" x-text="c.brand"></span></div>
+                                    <div class="flex"><span class="text-slate-400 w-14 shrink-0">รุ่น</span><span class="font-medium text-slate-700 truncate" x-text="c.model"></span></div>
+                                </div>
+                                <div class="flex items-center justify-center gap-1.5 w-full px-4 py-2 text-sm font-medium rounded-lg bg-indigo-50 text-indigo-700 group-hover:bg-indigo-600 group-hover:text-white transition-colors duration-150">
+                                    <span>Chat AI</span>
+                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 8l4 4m0 0l-4 4m4-4H3"></path></svg>
+                                </div>
+                            </div>
+                        </a>
+                    </template>
+                </div>
+            </div>
+
+            <!-- Controllers: edit (admin) -->
+            <div x-show="editingCtrl" x-cloak class="app-card p-4 sm:p-5 space-y-4">
+                <p class="text-sm font-semibold text-slate-700">จัดการตัวควบคุม — เลือกจากคู่มือที่มีในระบบ</p>
+
+                <div x-show="form.controllers.length" class="flex flex-wrap gap-2">
+                    <template x-for="(c, i) in form.controllers" :key="i">
+                        <span class="inline-flex items-center gap-1.5 bg-indigo-50 text-indigo-700 text-xs font-medium px-2.5 py-1.5 rounded-lg">
+                            <span x-text="c.doc_type + ' / ' + c.brand + ' / ' + c.model"></span>
+                            <button @click="removeController(i)" class="text-indigo-400 hover:text-rose-500">
+                                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+                            </button>
+                        </span>
+                    </template>
+                </div>
+
+                <div x-show="catalogTree.length === 0" class="text-xs text-slate-400 bg-slate-50 rounded-lg p-3">
+                    ยังไม่มีคู่มือในระบบ — เพิ่มเอกสารที่หน้า “จัดการเอกสาร” ก่อน เพื่อให้เลือกตัวควบคุมได้
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <select x-model="ctrlPick.doc_type" @change="ctrlPick.brand=''; ctrlPick.model=''"
+                            class="px-3 py-2.5 border border-slate-300 rounded-lg text-sm outline-none focus:ring-2 focus:ring-indigo-500">
+                        <option value="">-- ประเภท --</option>
+                        <template x-for="t in catalogTree" :key="t.type"><option :value="t.type" x-text="t.type"></option></template>
+                    </select>
+                    <select x-model="ctrlPick.brand" @change="ctrlPick.model=''" :disabled="!ctrlPick.doc_type"
+                            class="px-3 py-2.5 border border-slate-300 rounded-lg text-sm outline-none focus:ring-2 focus:ring-indigo-500 disabled:bg-slate-100">
+                        <option value="">-- ยี่ห้อ --</option>
+                        <template x-for="b in availBrands" :key="b.brand"><option :value="b.brand" x-text="b.brand"></option></template>
+                    </select>
+                    <select x-model="ctrlPick.model" :disabled="!ctrlPick.brand"
+                            class="px-3 py-2.5 border border-slate-300 rounded-lg text-sm outline-none focus:ring-2 focus:ring-indigo-500 disabled:bg-slate-100">
+                        <option value="">-- รุ่น --</option>
+                        <template x-for="m in availModels" :key="m"><option :value="m" x-text="m"></option></template>
+                    </select>
+                </div>
+                <button @click="addController()" :disabled="!ctrlPick.doc_type || !ctrlPick.brand || !ctrlPick.model"
+                        class="inline-flex items-center gap-1.5 px-3 py-2 bg-indigo-50 text-indigo-700 text-sm font-medium rounded-lg hover:bg-indigo-100 disabled:opacity-50 disabled:cursor-not-allowed transition-colors">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path></svg>
+                    เพิ่มตัวควบคุม
+                </button>
+
+                <div class="border-t border-slate-100 pt-4 flex items-center gap-2">
+                    <button @click="saveControllers()" :disabled="savingCtrl" class="btn-primary text-sm">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg>
+                        <span x-text="savingCtrl ? 'กำลังบันทึก...' : 'บันทึกตัวควบคุม'"></span>
+                    </button>
+                    <button @click="editingCtrl = false" class="px-5 py-2.5 text-slate-500 text-sm hover:bg-slate-100 rounded-lg transition-colors">ยกเลิก</button>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <!-- ===== QR MODAL (MC Code — persistent) ===== -->
+    <div x-show="qr.open" x-cloak class="fixed inset-0 z-[80] flex items-center justify-center p-4">
+        <div class="fixed inset-0 bg-black/50" @click="qr.open = false"></div>
+        <div x-show="qr.open" x-transition class="relative z-10 bg-white rounded-2xl shadow-2xl w-full max-w-sm overflow-hidden">
+            <div class="bg-gradient-to-r from-indigo-600 to-indigo-800 text-white px-5 py-4 flex items-center justify-between">
+                <div class="min-w-0">
+                    <h3 class="font-bold truncate" x-text="qr.machine ? (qr.machine.name || qr.machine.mc_code) : ''"></h3>
+                    <p class="text-xs text-indigo-100" x-text="qr.machine ? ('MC Code: ' + qr.machine.mc_code) : ''"></p>
+                </div>
+                <button @click="qr.open = false" class="p-1.5 hover:bg-white/20 rounded-lg transition-colors" aria-label="ปิด">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+                </button>
+            </div>
+            <div class="p-5">
+                <div class="bg-white border border-slate-200 rounded-xl p-3 flex items-center justify-center">
+                    <img x-show="qr.machine" :src="qr.machine ? qrSrc(qr.machine) : ''" alt="QR" class="w-56 h-56" />
+                </div>
+                <p class="text-[11px] text-slate-400 text-center mt-2 break-all" x-text="qr.machine ? permalink(qr.machine) : ''"></p>
+                <div class="grid grid-cols-2 gap-2 mt-4">
+                    <button @click="downloadQr('png')" class="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 bg-indigo-600 text-white text-sm font-medium rounded-lg hover:bg-indigo-700 transition-colors">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg>
+                        PNG
+                    </button>
+                    <button @click="downloadQr('svg')" class="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 bg-slate-100 text-slate-700 text-sm font-medium rounded-lg hover:bg-slate-200 transition-colors">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg>
+                        SVG
+                    </button>
+                    <button @click="copyLink()" class="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 bg-slate-100 text-slate-700 text-sm font-medium rounded-lg hover:bg-slate-200 transition-colors">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"></path></svg>
+                        คัดลอกลิงก์
+                    </button>
+                    <button @click="printQr()" class="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 bg-slate-100 text-slate-700 text-sm font-medium rounded-lg hover:bg-slate-200 transition-colors">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"></path></svg>
+                        พิมพ์
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===== CONTROLLER TICK MODAL (แถวเดียว หรือ bulk ตามที่ติ้กเลือกไว้) ===== -->
+    <div x-show="ctrl.open" x-cloak class="fixed inset-0 z-[80] flex items-center justify-center p-4">
+        <div class="fixed inset-0 bg-black/50" @click="ctrl.open = false"></div>
+        <div x-show="ctrl.open" x-transition @keydown.escape.window="ctrl.open = false"
+             class="relative z-10 bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden">
+            <div class="bg-gradient-to-r from-indigo-600 to-indigo-800 text-white px-5 py-4 flex items-center justify-between">
+                <div class="min-w-0">
+                    <h3 class="font-bold truncate"
+                        x-text="ctrl.mode === 'one' ? ('ตัวควบคุม — ' + (ctrl.target?.mc_code || '')) : ('ผูกตัวควบคุม ' + selCount + ' เครื่อง')"></h3>
+                    <p class="text-xs text-indigo-100"
+                       x-text="ctrl.mode === 'one' ? 'ติ้กแล้วบันทึกให้ทันที' : 'เลือกตัวควบคุมที่จะใส่ให้ทุกเครื่องที่ติ้กไว้'"></p>
+                </div>
+                <button @click="ctrl.open = false" class="p-1.5 hover:bg-white/20 rounded-lg" aria-label="ปิด">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+                </button>
+            </div>
+            <div class="p-4">
+                <div x-show="ctrlOptions.length === 0" class="text-sm text-slate-400 bg-slate-50 rounded-lg p-4 text-center">
+                    ยังไม่มีคู่มือในระบบ — เพิ่มเอกสารที่หน้า “จัดการเอกสาร” ก่อน
+                </div>
+                <div class="max-h-80 overflow-y-auto divide-y divide-slate-100 -mx-1">
+                    <template x-for="o in ctrlOptions" :key="o.key">
+                        <label class="flex items-center gap-3 px-2 py-2.5 rounded-lg hover:bg-slate-50 cursor-pointer"
+                               :class="ctrl.saving ? 'opacity-60 pointer-events-none' : ''">
+                            <input type="checkbox" :checked="!!ctrl.picked[o.key]" @change="tickCtrl(o)"
+                                   class="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500">
+                            <span class="min-w-0">
+                                <span class="block text-sm font-medium text-slate-800" x-text="o.model"></span>
+                                <span class="block text-xs text-slate-400 truncate" x-text="o.doc_type + ' · ' + o.brand"></span>
+                            </span>
+                        </label>
+                    </template>
+                </div>
+                <!-- Bulk: เลือกวิธีใส่ + ปุ่มยืนยัน (โหมดแถวเดียวบันทึกทันทีตอนติ้ก ไม่มีปุ่ม) -->
+                <div x-show="ctrl.mode === 'bulk'" class="border-t border-slate-100 mt-3 pt-3 space-y-3">
+                    <div class="flex items-center gap-4 text-sm text-slate-600">
+                        <label class="inline-flex items-center gap-1.5 cursor-pointer">
+                            <input type="radio" value="add" x-model="ctrl.bulkMode" class="text-indigo-600 focus:ring-indigo-500"> เพิ่มจากของเดิม
+                        </label>
+                        <label class="inline-flex items-center gap-1.5 cursor-pointer">
+                            <input type="radio" value="replace" x-model="ctrl.bulkMode" class="text-indigo-600 focus:ring-indigo-500"> ทับของเดิมทั้งชุด
+                        </label>
+                    </div>
+                    <button @click="applyBulk()" :disabled="ctrl.saving || (ctrl.bulkMode === 'add' && pickedList.length === 0)"
+                            class="btn-primary w-full text-sm justify-center disabled:opacity-50">
+                        <span x-text="ctrl.saving ? 'กำลังบันทึก...' : ('ผูกให้ ' + selCount + ' เครื่อง')"></span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script nonce="{{ request.state.csp_nonce }}">
+        function machinesPage() {
+            const ROOT = "{{ request.scope.root_path }}";
+            return {
+                loading: true,
+                machines: [],
+                total: 0, offset: 0, limit: 24, jumpPage: 1, q: '',
+                facets: {}, linkedF: '', showFilters: false,
+                f: { shop: '', line: '', process: '', family: '', doc_code: '', rank: '' },
+                sel: {},                              // ติ้กเลือกข้ามหน้าได้: mc_code -> true
+                ctrl: { open: false, mode: 'one', target: null, picked: {}, bulkMode: 'add', saving: false },
+                exporting: '', exportProgress: '', selectingAll: false,
+                selected: null,
+                editingCtrl: false, savingCtrl: false,
+                catalogTree: [],
+                form: { controllers: [] },
+                ctrlPick: { doc_type: '', brand: '', model: '' },
+                qr: { open: false, machine: null },
+
+                get availBrands() {
+                    const t = this.catalogTree.find(x => x.type === this.ctrlPick.doc_type);
+                    return t ? t.brands : [];
+                },
+                get availModels() {
+                    const b = this.availBrands.find(x => x.brand === this.ctrlPick.brand);
+                    return b ? b.models : [];
+                },
+                // ตัวเลือกตัวควบคุมทั้งหมดแบบแบน (จาก catalog) — ใช้ในโมดัลติ้ก
+                get ctrlOptions() {
+                    const out = [];
+                    for (const t of this.catalogTree)
+                        for (const b of t.brands)
+                            for (const m of b.models)
+                                out.push({ doc_type: t.type, brand: b.brand, model: m,
+                                           key: t.type + '|' + b.brand + '|' + m });
+                    return out;
+                },
+                get selCount() { return Object.keys(this.sel).length; },
+                get pickedList() {
+                    return this.ctrlOptions.filter(o => this.ctrl.picked[o.key])
+                        .map(o => ({ doc_type: o.doc_type, brand: o.brand, model: o.model }));
+                },
+                get pageAllSelected() {
+                    return this.machines.length > 0 && this.machines.every(m => this.sel[m.mc_code]);
+                },
+                get extraFilterCount() {
+                    return ['line', 'process', 'family', 'doc_code', 'rank']
+                        .filter(k => this.f[k]).length;
+                },
+
+                async init() {
+                    try {
+                        const res = await fetch(ROOT + '/api/documents');
+                        const tree = (await res.json()).tree || {};
+                        this.catalogTree = Object.keys(tree).sort().map(type => ({
+                            type,
+                            brands: Object.keys(tree[type]).sort().map(brand => ({
+                                brand, models: Object.keys(tree[type][brand]).sort()
+                            })),
+                        }));
+                    } catch (e) { /* catalog optional */ }
+
+                    await this.loadList();
+                    this.loading = false;
+                    this.loadFacets();
+
+                    // Deep-link: /machines?mc=<MC_Code> opens that machine (the QR target).
+                    const mc = new URLSearchParams(window.location.search).get('mc');
+                    if (mc) { const d = await this.fetchDetail(mc); if (d) this.selected = d; }
+                },
+
+                // NOTE: does NOT toggle the page-level `loading` — that would hide the
+                // whole list (spinner + fade-in replay) on every search/page change and
+                // read as a full reload. Only init() manages `loading`; here we swap the
+                // cards in place (Alpine keys by mc_code, so it's a smooth diff).
+                _filterParams() {
+                    return { q: this.q, linked: this.linkedF, ...this.f };
+                },
+                async loadList() {
+                    try {
+                        const p = new URLSearchParams({ ...this._filterParams(),
+                                                        offset: this.offset, limit: this.limit });
+                        const res = await fetch(ROOT + '/api/machines?' + p.toString());
+                        const d = await res.json();
+                        this.machines = Array.isArray(d.items) ? d.items : [];
+                        this.total = d.total || 0;
+                    } catch (e) { this.machines = []; this.total = 0; }
+                },
+                async loadFacets() {
+                    try {
+                        const p = new URLSearchParams(this._filterParams());
+                        const res = await fetch(ROOT + '/api/machines/facets?' + p.toString());
+                        this.facets = await res.json();
+                    } catch (e) { /* dropdown เดิมยังใช้ได้ */ }
+                },
+                search() { this.offset = 0; this.jumpPage = 1; this.loadList(); this.loadFacets(); },
+                clearFilters() {
+                    this.f = { shop: '', line: '', process: '', family: '', doc_code: '', rank: '' };
+                    this.linkedF = '';
+                    this.search();
+                },
+                get curPage() { return Math.floor(this.offset / this.limit) + 1; },
+                get pageCount() { return Math.max(1, Math.ceil(this.total / this.limit)); },
+                // Pagination — ตรึงตำแหน่ง scroll ไว้ที่เดิม (กดรัว ๆ ได้ ปุ่มไม่หนี):
+                // ความสูงตารางถูก reserve ด้วย min-height อยู่แล้ว + restore scrollY
+                // หลังแถวใหม่ render (กันเบราว์เซอร์ clamp ตอนเนื้อหาสั้นลงชั่วขณะ).
+                async goPage(p) {
+                    p = Math.max(1, Math.min(this.pageCount, parseInt(p) || 1));
+                    this.offset = (p - 1) * this.limit;
+                    this.jumpPage = p;
+                    const y = window.scrollY;
+                    await this.loadList();
+                    this.$nextTick(() => requestAnimationFrame(() => window.scrollTo(0, y)));
+                },
+
+                async fetchDetail(mc) {
+                    try { const r = await fetch(ROOT + '/api/machines/' + encodeURIComponent(mc)); if (r.ok) return await r.json(); } catch (e) {}
+                    return null;
+                },
+                async open(m) {
+                    const d = await this.fetchDetail(m.mc_code);
+                    this.selected = d || { ...m, controllers: [] };
+                    this.editingCtrl = false;
+                },
+
+                startEditCtrl() {
+                    this.form.controllers = (this.selected.controllers || []).map(c => ({ ...c }));
+                    this.ctrlPick = { doc_type: '', brand: '', model: '' };
+                    this.editingCtrl = true;
+                },
+                addController() {
+                    const c = { ...this.ctrlPick };
+                    if (!c.doc_type || !c.brand || !c.model) return;
+                    const dup = this.form.controllers.some(x => x.doc_type === c.doc_type && x.brand === c.brand && x.model === c.model);
+                    if (!dup) this.form.controllers.push(c);
+                    this.ctrlPick = { doc_type: '', brand: '', model: '' };
+                },
+                removeController(i) { this.form.controllers.splice(i, 1); },
+                async saveControllers() {
+                    if (this.savingCtrl) return;
+                    this.savingCtrl = true;
+                    try {
+                        const res = await fetch(ROOT + '/api/machines/' + encodeURIComponent(this.selected.mc_code) + '/controllers', {
+                            method: 'PUT', headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ controllers: this.form.controllers }),
+                        });
+                        const d = await res.json().catch(() => ({}));
+                        if (!res.ok) throw new Error(d.detail || ('HTTP ' + res.status));
+                        this.selected = d.item || this.selected;
+                        const li = this.machines.find(x => x.mc_code === this.selected.mc_code);
+                        if (li) li.controller_count = (this.selected.controllers || []).length;
+                        this.editingCtrl = false;
+                        window.showToast('บันทึกตัวควบคุมแล้ว', 'success');
+                    } catch (e) {
+                        window.showToast(e.message || 'บันทึกไม่สำเร็จ', 'error');
+                    } finally { this.savingCtrl = false; }
+                },
+
+                // ----- Selection (ติ้กสะสมข้ามหน้าได้) -----
+                toggleSel(m) {
+                    if (this.sel[m.mc_code]) delete this.sel[m.mc_code];
+                    else this.sel[m.mc_code] = true;
+                },
+                togglePage() {
+                    const all = this.pageAllSelected;
+                    for (const m of this.machines) {
+                        if (all) delete this.sel[m.mc_code];
+                        else this.sel[m.mc_code] = true;
+                    }
+                },
+
+                // ----- Controller tick modal -----
+                _keyOf(c) { return c.doc_type + '|' + c.brand + '|' + c.model; },
+                openCtrlOne(m) {
+                    const picked = {};
+                    for (const c of (m.controllers || [])) picked[this._keyOf(c)] = true;
+                    this.ctrl = { open: true, mode: 'one', target: m, picked, bulkMode: 'add', saving: false };
+                },
+                openCtrlBulk() {
+                    if (this.selCount === 0) return;
+                    this.ctrl = { open: true, mode: 'bulk', target: null, picked: {}, bulkMode: 'add', saving: false };
+                },
+                async tickCtrl(o) {
+                    if (this.ctrl.picked[o.key]) delete this.ctrl.picked[o.key];
+                    else this.ctrl.picked[o.key] = true;
+                    if (this.ctrl.mode !== 'one') return;      // bulk รอปุ่มยืนยัน
+                    // โหมดแถวเดียว: บันทึกทันทีทุกติ้ก (เร็วสุด — ติ้กเสร็จก็จบ)
+                    const m = this.ctrl.target;
+                    this.ctrl.saving = true;
+                    try {
+                        const res = await fetch(ROOT + '/api/machines/' + encodeURIComponent(m.mc_code) + '/controllers', {
+                            method: 'PUT', headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ controllers: this.pickedList }),
+                        });
+                        const d = await res.json().catch(() => ({}));
+                        if (!res.ok) throw new Error(d.detail || ('HTTP ' + res.status));
+                        const ctrls = (d.item && d.item.controllers) || this.pickedList;
+                        const row = this.machines.find(x => x.mc_code === m.mc_code);
+                        if (row) { row.controllers = ctrls; row.controller_count = ctrls.length; }
+                    } catch (e) {
+                        // บันทึกไม่ผ่าน → ติ้กกลับสถานะเดิม ไม่ให้จอโกหก
+                        if (this.ctrl.picked[o.key]) delete this.ctrl.picked[o.key];
+                        else this.ctrl.picked[o.key] = true;
+                        window.showToast(e.message || 'บันทึกไม่สำเร็จ', 'error');
+                    } finally { this.ctrl.saving = false; }
+                },
+                async applyBulk() {
+                    if (this.ctrl.saving) return;
+                    this.ctrl.saving = true;
+                    try {
+                        const res = await fetch(ROOT + '/api/machines/bulk-controllers', {
+                            method: 'POST', headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ mcs: Object.keys(this.sel), controllers: this.pickedList,
+                                                   mode: this.ctrl.bulkMode }),
+                        });
+                        const d = await res.json().catch(() => ({}));
+                        if (!res.ok) throw new Error(d.detail || ('HTTP ' + res.status));
+                        this.ctrl.open = false;
+                        await this.loadList();
+                        window.showToast(d.message || ('ผูกให้ ' + d.updated + ' เครื่องแล้ว'), 'success');
+                    } catch (e) {
+                        window.showToast(e.message || 'บันทึกไม่สำเร็จ', 'error');
+                    } finally { this.ctrl.saving = false; }
+                },
+
+                // ----- เลือกทั้งหมดข้ามหน้า (materialize ทุก MC_Code ตามตัวกรองเข้า selection) -----
+                async selectAllMatching() {
+                    if (this.selectingAll) return;
+                    this.selectingAll = true;
+                    try {
+                        const p = new URLSearchParams(this._filterParams());
+                        const res = await fetch(ROOT + '/api/machines/codes?' + p.toString());
+                        const d = await res.json();
+                        const sel = {};
+                        for (const c of (d.codes || [])) sel[c] = true;
+                        this.sel = sel;
+                        window.showToast('เลือกแล้ว ' + (d.count || 0).toLocaleString() + ' เครื่อง', 'success');
+                    } catch (e) {
+                        window.showToast('เลือกทั้งหมดไม่สำเร็จ', 'error');
+                    } finally { this.selectingAll = false; }
+                },
+
+                // ----- Bulk QR export (PDF) — กดเดียวจบ: 'filter' ตามตัวกรอง / 'selected' ตามที่ติ้ก.
+                // เกินเพดานต่อไฟล์ → "แบ่งเป็นหลายไฟล์อัตโนมัติ" (QR-machines-1of3.pdf, ...)
+                // เพดานต้องตรงกับ engines/qr_export.MAX_PER_FILE (วัดจริง: 300 ใบ ≈ 4s/ไฟล์).
+                async exportPdf(scope) {
+                    if (this.exporting) return;
+                    const CAP = 300;
+                    this.exporting = scope;
+                    try {
+                        // รายชื่อ MC_Code ทั้งหมดก่อน (จะได้แบ่ง chunk เองได้)
+                        let codes;
+                        if (scope === 'selected' && this.selCount > 0) {
+                            codes = Object.keys(this.sel);
+                        } else {
+                            const p = new URLSearchParams(this._filterParams());
+                            const d = await (await fetch(ROOT + '/api/machines/codes?' + p.toString())).json();
+                            codes = d.codes || [];
+                        }
+                        if (!codes.length) { window.showToast('ไม่มีเครื่องตามเงื่อนไข', 'error'); return; }
+                        const parts = Math.ceil(codes.length / CAP);
+                        if (parts > 1 && !confirm('มี ' + codes.length.toLocaleString() + ' เครื่อง — จะแบ่งดาวน์โหลดเป็น '
+                                + parts + ' ไฟล์ (ไฟล์ละไม่เกิน ' + CAP + ' ใบ) ดำเนินการต่อ?')) return;
+                        for (let i = 0; i < parts; i++) {
+                            this.exportProgress = parts > 1 ? ((i + 1) + '/' + parts) : '';
+                            const res = await fetch(ROOT + '/api/machines/qr-pdf', {
+                                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({ origin: window.location.origin + ROOT,
+                                                       mcs: codes.slice(i * CAP, (i + 1) * CAP) }),
+                            });
+                            if (!res.ok) {
+                                const d = await res.json().catch(() => ({}));
+                                throw new Error(d.detail || ('HTTP ' + res.status));
+                            }
+                            const name = parts > 1 ? ('QR-machines-' + (i + 1) + 'of' + parts + '.pdf') : 'QR-machines.pdf';
+                            this._triggerDownload(await res.blob(), name);
+                            // เว้นจังหวะเล็กน้อยให้เบราว์เซอร์รับดาวน์โหลดหลายไฟล์ติดกันทัน
+                            if (i < parts - 1) await new Promise(r => setTimeout(r, 400));
+                        }
+                        if (parts > 1) window.showToast('ดาวน์โหลดครบ ' + parts + ' ไฟล์ (' + codes.length.toLocaleString() + ' ใบ)', 'success');
+                    } catch (e) {
+                        window.showToast(e.message || 'สร้าง PDF ไม่สำเร็จ', 'error');
+                    } finally { this.exporting = ''; this.exportProgress = ''; }
+                },
+
+                chatUrl(machine, controller) {
+                    // MC_Code as equipment so the chat cross-reference resolves THIS machine.
+                    const p = new URLSearchParams({
+                        equipment: machine.mc_code || machine.name, doc_type: controller.doc_type,
+                        brand: controller.brand, model: controller.model,
+                    });
+                    return ROOT + '/chat?' + p.toString();
+                },
+
+                // ----- QR (based on MC_Code — stable) -----
+                permalink(m) { return window.location.origin + ROOT + '/machines?mc=' + encodeURIComponent(m.mc_code); },
+                qrSrc(m) { return ROOT + '/api/qr?data=' + encodeURIComponent(this.permalink(m)); },
+                openQr(m) { this.qr = { open: true, machine: m }; },
+                copyLink() {
+                    const link = this.permalink(this.qr.machine);
+                    (navigator.clipboard ? navigator.clipboard.writeText(link) : Promise.reject())
+                        .then(() => window.showToast('คัดลอกลิงก์แล้ว', 'success'))
+                        .catch(() => window.showToast(link, 'success', 6000));
+                },
+                async downloadQr(kind) {
+                    const m = this.qr.machine; if (!m) return;
+                    const res = await fetch(this.qrSrc(m));
+                    const svgText = await res.text();
+                    if (kind === 'svg') {
+                        this._triggerDownload(new Blob([svgText], { type: 'image/svg+xml' }), 'QR-' + m.mc_code + '.svg');
+                        return;
+                    }
+                    const objUrl = URL.createObjectURL(new Blob([svgText], { type: 'image/svg+xml' }));
+                    const img = new Image();
+                    img.onload = () => {
+                        const size = 512;
+                        const c = document.createElement('canvas'); c.width = size; c.height = size;
+                        const ctx = c.getContext('2d');
+                        ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, size, size);
+                        ctx.drawImage(img, 0, 0, size, size);
+                        URL.revokeObjectURL(objUrl);
+                        c.toBlob(b => this._triggerDownload(b, 'QR-' + m.mc_code + '.png'), 'image/png');
+                    };
+                    img.onerror = () => { URL.revokeObjectURL(objUrl); window.showToast('ดาวน์โหลด PNG ไม่สำเร็จ', 'error'); };
+                    img.src = objUrl;
+                },
+                _triggerDownload(blob, filename) {
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url; a.download = filename; document.body.appendChild(a); a.click();
+                    a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+                },
+                _esc(s) {
+                    return String(s == null ? '' : s).replace(/[&<>"']/g, c =>
+                        ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+                },
+                printQr() {
+                    const m = this.qr.machine; if (!m) return;
+                    const w = window.open('', '_blank', 'width=420,height=560');
+                    if (!w) { window.showToast('เบราว์เซอร์บล็อกหน้าต่างพิมพ์', 'error'); return; }
+                    w.document.write(
+                        '<!doctype html><html><head><meta charset="utf-8"><title>QR ' + this._esc(m.mc_code) + '</title></head>' +
+                        '<body style="font-family:\'Noto Sans Thai\',\'Leelawadee UI\',\'Tahoma\',sans-serif;text-align:center;padding:24px">' +
+                        '<h2 style="margin:0 0 4px">' + this._esc(m.name || m.mc_code) + '</h2>' +
+                        '<p style="margin:0 0 16px;color:#555">MC Code: ' + this._esc(m.mc_code) + '</p>' +
+                        '<img src="' + this._esc(this.qrSrc(m)) + '" style="width:320px;height:320px"/>' +
+                        '<p style="font-size:11px;color:#888;word-break:break-all;margin-top:12px">' + this._esc(this.permalink(m)) + '</p>' +
+                        '<script nonce="{{ request.state.csp_nonce }}">window.onload=function(){setTimeout(function(){window.print();},250);};<\/script>' +
+                        '</body></html>'
+                    );
+                    w.document.close();
+                },
+            };
+        }
+    </script>
+{% endblock %}

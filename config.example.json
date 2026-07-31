@@ -1,0 +1,63 @@
+{
+  "ai": {
+    "local": {
+      "base_url": "",
+      "chat_model": "gpt-4o-mini",
+      "embed_model": "text-embedding-3-small",
+      "vision_model": "",
+      "vector_db_path": "db_local",
+      "searxng_url": "",
+      "chat_base_url": "",
+      "embed_base_url": "",
+      "vision_base_url": "",
+      "temperature": 0.0,
+      "max_tokens": 4000
+    }
+  },
+  "database": {
+    "error_db_path": "data/error_db.json",
+    "knowledge_graph_path": "data/knowledge_graph.json"
+  },
+  "search": {
+    "vector_search_k": 10,
+    "chunk_size": 1200,
+    "chunk_overlap": 200,
+    "hybrid_enabled": true,
+    "hybrid_lexical_weight": 0.4,
+    "hybrid_lexical_weight_id": 0.85,
+    "web_enabled": false,
+    "web_mode": "fallback"
+  },
+  "logging": {
+    "log_dir": "logs",
+    "level": "INFO"
+  },
+  "manuals": {
+    "manual_dir": "Documents",
+    "supported_formats": [
+      ".pdf"
+    ]
+  },
+  "system": {
+    "max_context_length": 8000,
+    "timeout_seconds": 30
+  },
+  "images": {
+    "refs_mode": "auto",
+    "vision_verify": false,
+    "max_refs": 1
+  },
+  "sources": {
+    "provider": "local",
+    "emp_table": "TB_Emp_Mapping",
+    "mssql": {
+      "driver": "ODBC Driver 17 for SQL Server",
+      "server": "",
+      "username": "",
+      "encrypt": "yes"
+    }
+  },
+  "chat": {
+    "default_answer_style": "concise"
+  }
+}

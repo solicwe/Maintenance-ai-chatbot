@@ -1,0 +1,9 @@
+# Dev/test only (not needed to run the app).
+pytest==9.1.1
+# pytest-cov: coverage reporting used by the test suite / CI.
+pytest-cov==7.1.0
+# Lint + type-check gate (config in pyproject.toml). Run from the project root:
+#   ruff check .     # defect-focused lint (must be clean)
+#   mypy             # type-checks utils/ + engines/llm_client.py
+ruff==0.15.20
+mypy==2.1.0

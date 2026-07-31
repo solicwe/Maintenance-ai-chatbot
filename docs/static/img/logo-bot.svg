@@ -1,0 +1,22 @@
+<svg viewBox="0 0 96 96" xmlns="http://www.w3.org/2000/svg" fill="none" role="img" aria-label="Hozenjung AI">
+  <defs>
+    <filter id="botShadow" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="2" stdDeviation="2.4" flood-color="#0f172a" flood-opacity="0.18"/>
+    </filter>
+  </defs>
+  <!-- antenna -->
+  <rect x="44.5" y="20" width="7" height="17" rx="3.5" fill="#1b2540"/>
+  <path d="M48 4c7 9 7 16 0 19-7-3-7-10 0-19z" fill="#dbeafe" stroke="#3b5bdb" stroke-width="2.6" stroke-linejoin="round"/>
+  <!-- side ears -->
+  <rect x="7" y="47" width="13" height="21" rx="6" fill="#1b2540"/>
+  <rect x="76" y="47" width="13" height="21" rx="6" fill="#1b2540"/>
+  <!-- head (rounded squircle) -->
+  <rect x="18" y="29" width="60" height="56" rx="26" fill="#f6f8fb" stroke="#cbd5e1" stroke-width="1.5" filter="url(#botShadow)"/>
+  <!-- face screen -->
+  <rect x="28" y="41" width="40" height="33" rx="14" fill="#141d38"/>
+  <!-- eyes -->
+  <ellipse cx="41.5" cy="55" rx="4.2" ry="5.4" fill="#e6f0ff"/>
+  <ellipse cx="54.5" cy="55" rx="4.2" ry="5.4" fill="#e6f0ff"/>
+  <!-- mouth -->
+  <rect x="43.5" y="62" width="9" height="4.6" rx="2.3" fill="#e6f0ff"/>
+</svg>
