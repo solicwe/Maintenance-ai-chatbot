@@ -267,22 +267,6 @@
                     tags: ['Flow Chart', 'Matrix', 'Wiring Diagram', 'Mechanism', 'Exploded View']
                 });
 
-            case '/api/documents/health':
-                return json({
-                    scopes: [
-                        { scope: 'Robot Controller / Kawasaki / T Controller', files: 3, codes: 612, problems: 0 },
-                        { scope: 'Inverter / Mitsubishi / FR-A800 Series', files: 1, codes: 288, problems: 0 },
-                        { scope: 'PLC / Mitsubishi / Q Series', files: 1, codes: 147, problems: 1 }
-                    ],
-                    issues: {
-                        needs_reprocess: [], orphan_error_sources: [], zero_code_files: [],
-                        pending: [{ id: 'd6', filename: 'AX20 Controller Maintenance.pdf' }],
-                        missing_files: [], duplicate_entries: [], page_number_codes: [],
-                        collection_collisions: []
-                    },
-                    summary: { scopes: 3, files: 6, codes: 1047, problems: 1 }
-                });
-
             case '/api/documents/rebuild/progress':
                 return json({ running: false, done: 0, total: 0, current: '' });
 
@@ -383,6 +367,16 @@
 
             case '/api/sources/custom':
                 return json({ sources: [] });
+        }
+
+        // /api/machines/<mc_code> — the detail modal. Checked AFTER the switch so the
+        // fixed sub-paths (facets / shops / codes) are matched first.
+        var mDetail = path.match(/^\/api\/machines\/(.+)$/);
+        if (mDetail) {
+            var code = decodeURIComponent(mDetail[1]);
+            var hit = MACHINES.filter(function (x) { return x.mc_code === code; })[0];
+            if (hit) return json(hit);
+            return json({ detail: 'ไม่พบเครื่องนี้ (เดโม)' }, 404);
         }
 
         // Unknown read → empty-but-valid envelope so no page hard-crashes.
