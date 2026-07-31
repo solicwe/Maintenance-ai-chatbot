@@ -1,26 +1,29 @@
-# Architecture — Hozenjung AI (MtnBot)
+# Architecture
 
-## Overview
+A maintenance chatbot for factory technicians — robot controllers, PLCs, inverters, and general
+equipment. It answers in Thai, keeping technical terms in English the way technicians actually
+speak.
 
-Maintenance chatbot for factory technicians (robot controllers, PLCs, inverters, and general
-equipment). Answers in Thai with English technical terms.
+The interesting part is not the chat UI, it is what goes into the prompt. Every question triggers a
+parallel fan-out across several sources, and the answer is assembled from whatever came back.
 
-All AI runs against an **OpenAI-compatible API** — cloud (OpenAI, OpenRouter, Groq, …) or a
-self-hosted server (vLLM, Ollama, LM Studio). Three models are invoked on demand:
+## Three models, one endpoint
+
+Everything talks to an **OpenAI-compatible API**, so the same code runs against OpenAI, OpenRouter,
+Groq, or a self-hosted vLLM / Ollama / LM Studio box. Three models are called on demand:
 
 | Role | Config key | Notes |
 |------|-----------|-------|
-| chat | `ai.local.chat_model` | the answering model |
-| embedding | `ai.local.embed_model` | builds/queries the `db_local` vector store |
-| vision | `ai.local.vision_model` | optional — blank disables image reading (degrades gracefully) |
+| chat | `ai.local.chat_model` | writes the answer |
+| embedding | `ai.local.embed_model` | builds and queries the `db_local` vector store |
+| vision | `ai.local.vision_model` | optional — leave blank and image reading turns off cleanly |
 
-Endpoint + key come from env only (`MTNBOT_LOCAL_BASE_URL` / `MTNBOT_LOCAL_API_KEY`), never from
-`config.json` or the UI; each model can point at its own `*_base_url`. The `openai` /
-`langchain_openai` SDKs are used purely as the HTTP transport. All routing lives in
-`engines/llm_client.py`. Web search (optional) uses a self-hosted SearxNG instance — no LLM involved.
-
-Retrieval is ChromaDB RAG over PDF manuals, plus an error-code database and a structured
-"data source" layer (machine list / parts inventory / repair history) cross-referenced in answers.
+The endpoint and key come from the environment only (`MTNBOT_LOCAL_BASE_URL` /
+`MTNBOT_LOCAL_API_KEY`) — never from `config.json`, never from the UI, so they cannot leak through
+the settings page. Each model can point at its own `*_base_url` if you split them across hosts.
+All of that routing lives in `engines/llm_client.py`; the `openai` / `langchain_openai` SDKs are
+just the HTTP transport. Web search is optional and goes through a self-hosted SearxNG — no LLM
+involved there.
 
 ## Request flow
 
@@ -41,6 +44,11 @@ agents/maintenance_agent.run_agent   ← assembles CONTEXT from all sources (par
 run_web.py  → builds prompt (system prompt by answer-style + feedback guidance + context)
             → LLM chat (streaming)  → response
 ```
+
+Each context block is labelled (`=== Manual Reference ===`, `=== Spare Parts & Stock ===`, …) and
+the system prompt tells the model what each one means and when it is allowed to use it. That
+labelling is what keeps the model from, say, dumping a spare-parts table onto a question that was
+only about a cause.
 
 ## Run
 

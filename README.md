@@ -1,67 +1,79 @@
 # Hozenjung AI (MtnBot)
 
-แชตบอตช่วยช่างซ่อมบำรุงในโรงงาน — ตอบภาษาไทย ค้นจากคู่มือ PDF + ฐานข้อมูล error
-+ ข้อมูลเครื่อง/อะไหล่/ประวัติซ่อม (SQL mirror)
+ผู้ช่วยซ่อมบำรุงสำหรับช่างในโรงงาน ช่างพิมพ์รหัส error หรือเล่าอาการเสียเข้ามา
+ระบบจะไปค้นคู่มือ PDF ของเครื่องนั้น แล้วตอบเป็นภาษาไทยว่าต้องทำอะไรบ้าง
+พร้อมอ้างอิงหน้าคู่มือที่ใช้ตอบ
 
-> **ลองดูหน้าตาระบบก่อนได้** — เดโมแบบ static อยู่ในโฟลเดอร์ [`docs/`](docs/)
-> เปิดผ่าน GitHub Pages ได้เลย (Settings → Pages → Deploy from a branch → `main` / `/docs`)
-> เดโมใช้ข้อมูลตัวอย่าง ไม่ต้องมีเซิร์ฟเวอร์/API key · สร้างใหม่ด้วย `python tools/build_demo.py`
+อยากดูหน้าตาก่อน เปิด GitHub Pages ของ repo นี้ได้เลย (Settings → Pages → Deploy from a branch → `main` / `/docs`)
+เป็นเดโมที่ใช้ข้อมูลสมมติล้วน ไม่ต้องมีเซิร์ฟเวอร์หรือ API key
 
-## วิธีรัน (ของจริง)
+## ระบบทำงานยังไง
+
+เวลาช่างถามมา ระบบจะรวบรวมข้อมูลจากหลายที่พร้อมกัน แล้วส่งให้ AI เรียบเรียงเป็นคำตอบเดียว
+
+| แหล่งข้อมูล | ได้อะไรมา |
+|---|---|
+| คู่มือ PDF | ระบบตัดเป็นท่อน ๆ ทำ embedding เก็บใน ChromaDB แล้วค้นด้วยความหมาย (ไม่ใช่แค่คีย์เวิร์ด) |
+| ฐานข้อมูล error | ความหมายรหัส สาเหตุ วิธีแก้ ที่ดึงออกมาจากตารางในคู่มือ |
+| ข้อมูลเครื่องจักร | สเปกเครื่อง อะไหล่ที่ใช้ สต็อกคงเหลือ ประวัติซ่อม (ต่อ SQL แบบอ่านอย่างเดียว ถ้ามี) |
+
+คำตอบจะสตรีมออกมาทีละคำ และมีปุ่มให้ช่างกดว่าคำตอบมีประโยชน์ไหม
+ซึ่งระบบจะจำไว้ใช้ปรับคำตอบครั้งต่อ ๆ ไป
+
+ส่วนที่คุยกับ AI ใช้ **OpenAI-compatible API** เลยเลือกได้ว่าจะต่อ cloud (OpenAI, OpenRouter, Groq)
+หรือรันโมเดลเองในโรงงาน (vLLM, Ollama, LM Studio) โดยไม่ต้องแก้โค้ด
+
+## เริ่มใช้งาน
 
 ```bash
 pip install -r requirements.txt
-cp .env.example .env        # แล้วใส่ API key + รหัสผ่านของคุณ
+cp .env.example .env      # ใส่ API key + ตั้งรหัสผ่านของคุณ
 python run_web.py
 ```
 
-หรือบน Windows ดับเบิลคลิก **`run_web.bat`** (ครั้งแรกจะสร้าง `.venv` + ติดตั้ง dependency ให้เอง)
+เปิด <http://localhost:8777> แล้วล็อกอิน (Windows ดับเบิลคลิก `run_web.bat` ได้เลย
+ครั้งแรกมันจะสร้าง venv + ลง dependency ให้เอง)
 
-เปิดเบราว์เซอร์ที่ **http://localhost:8777** แล้วล็อกอินด้วยรหัสที่ตั้งใน `.env`
-(เปลี่ยนพอร์ตด้วย `MTNBOT_PORT`)
+ตอนแรกระบบจะยังว่างเปล่า ให้เข้าหน้า **จัดการเอกสาร** อัปโหลดคู่มือ PDF ของเครื่องที่ดูแล
+เลือกยี่ห้อ/รุ่น แล้วกด Process ระบบจะอ่านคู่มือ ดึงรหัส error ออกมา และทำ index ให้ค้นได้
+จากนั้นก็ถามในหน้าแชตได้เลย
 
-## ตั้งค่า (`.env`)
+## ตั้งค่า
 
-สร้างไฟล์ `.env` (คัดลอกจาก `.env.example` แล้วเติมค่าของคุณ) อย่างน้อย:
+ค่าที่เป็นความลับอยู่ใน `.env` เท่านั้น ไม่เก็บใน config และไม่รับจากหน้าเว็บ
 
-```
-MTNBOT_LOCAL_BASE_URL=https://api.openai.com/v1   # endpoint แบบ OpenAI-compatible — จำเป็น
-MTNBOT_LOCAL_API_KEY=sk-...   # API key ของคุณ — จำเป็น (ห้าม commit ขึ้น git)
-MTNBOT_ADMIN_PASSWORD=...     # รหัสแอดมิน (จำเป็น — ถ้าไม่ตั้ง บัญชี admin จะล็อกอินไม่ได้)
-MTNBOT_USER_PASSWORD=...      # รหัสผู้ใช้ทั่วไป (จำเป็น — ถ้าไม่ตั้ง บัญชี user จะล็อกอินไม่ได้)
-MTNBOT_MSSQL_PASSWORD=...     # รหัส SQL read-only (ถ้าดึงข้อมูลจริงจาก mssql)
-```
-> คุยกับ AI ผ่าน **OpenAI-compatible API** — ใช้ได้ทั้ง cloud (OpenAI / OpenRouter / Groq)
-> และเซิร์ฟเวอร์ของตัวเอง (vLLM / Ollama / LM Studio) · ชื่อโมเดล (chat/embed/vision)
-> อยู่ใน `config.json` → `ai.local.*`
-
-ตั้งค่าโมเดล: คัดลอก `config.example.json` เป็น `config.json` แล้วแก้ชื่อโมเดลตามต้องการ
-(ไม่บังคับ — ถ้าไม่มีไฟล์ แอปจะสร้างค่าเริ่มต้นให้เอง)
-
-ขึ้นใช้งานจริง (หลัง reverse proxy + HTTPS) เพิ่มอีกบรรทัด:
-
-```
-MTNBOT_ENV=production         # บังคับ fail-closed: ห้ามรหัส default, Secure cookie, เตือนถ้า CSRF origins ยังไม่ตั้ง
-ROOT_PATH=/AI_CHATBOT         # ตั้งให้ตรง path ที่ IIS rewrite (ถ้ามี)
-MTNBOT_ALLOWED_ORIGINS=https://<โดเมน>,https://<โดเมน>/AI_CHATBOT   # เปิด CSRF origin check
+```bash
+MTNBOT_LOCAL_BASE_URL=https://api.openai.com/v1   # endpoint ของ AI
+MTNBOT_LOCAL_API_KEY=sk-...                       # API key ของคุณ
+MTNBOT_ADMIN_PASSWORD=...                         # ไม่ตั้ง = บัญชี admin ถูกปิด
+MTNBOT_USER_PASSWORD=...                          # ไม่ตั้ง = บัญชี user ถูกปิด
 ```
 
-## เอกสาร
+ที่เหลือ (ชื่อโมเดล, temperature, จำนวนผลค้น, เปิด/ปิด web search, prompt)
+แก้ได้จากหน้า **ตั้งค่า AI** หรือแก้ `config.json` ตรง ๆ — คัดลอกจาก `config.example.json`
+ถ้าไม่มีไฟล์ ระบบจะสร้างค่าเริ่มต้นให้เอง
 
-- **[DEVELOPER.md](DEVELOPER.md)** — สำหรับนักพัฒนาคนต่อไป: รันยังไง, เพิ่ม manual/error/หน้า/API ยังไง, gotchas
-- **[DEPLOY.md](DEPLOY.md)** — ขึ้น production (IIS), go-live checklist, backup/restore
-- **[ARCHITECTURE.md](ARCHITECTURE.md)** — สถาปัตยกรรม + data-flow แบบละเอียด
+ตัวอย่าง `.env` แบบเต็มพร้อมคำอธิบายทุกบรรทัดอยู่ใน [`.env.example`](.env.example)
 
-## สิ่งที่ควรรู้
+## หน้าจอในระบบ
 
-- **หน้า Settings** แก้ค่า temperature/max_tokens/web search/รูป/prompt แล้วบันทึกลง `config.json` —
-  **Endpoint + API key ของ local server** อยู่ใน `.env` เท่านั้น (ไม่รับจาก UI เพื่อความปลอดภัย)
-- ข้อมูลทั้งหมดอยู่ใน `data/` (error_db, custom_prompts, feedback, mirror, machines) และ `db_local/` (เวกเตอร์ ChromaDB)
-- **หน้า จัดการเอกสาร** รวมทุกอย่างไว้หน้าเดียว 2 แท็บ — **เอกสาร (PDF)**: มุมมองตาราง + ต้นไม้ (Type→Brand→Model→Kind(Manual/Knowledge)→หมวด) + Tag ต่อไฟล์ (Flow Chart/Matrix/Wiring Diagram/Mechanism/Exploded View) · ใช้ store เดียว (`db_local`)
-- **หน้า จัดการเอกสาร → แท็บ ข้อมูล (Data)** (เดิมคือหน้า Knowledge ที่ถูกยุบรวมเข้ามา) มีการ์ดสรุป 3 ใบ (Error Codes · จำนวนแถว Error Table · YA ที่ยังไม่ใส่) + ปุ่มดาวน์โหลด Excel ต้นฉบับ
-- **หน้า เครื่องจักร (Machine Hub)** `/machines` — จับคู่เครื่อง→ตัวควบคุม, สร้าง/แก้ไข/ลบเอง (admin), สร้าง QR ให้ช่างสแกนเข้าแชตของเครื่องนั้นได้ (เก็บใน `data/machines.json`)
-- ซิงค์ข้อมูลจาก SQL ครั้งเดียว: `python sync_sources.py` (หรือปุ่ม Sync ในหน้า Data Sources) — อ่านอย่างเดียว ไม่แก้ DB
-- รันเทสต์: `.venv\Scripts\python.exe -m pytest`
-- วัดคุณภาพ: `python rag_eval.py` (recall การค้น) · `python answer_eval.py` (ความซื่อสัตย์ของคำตอบ)
-- ตรวจ embedding backend (โดยเฉพาะโหมด local): `python verify_embeddings.py` — เช็คว่าเซิร์ฟเวอร์ embedding รันอยู่ + มิติ vector ตรงกับ store ที่ใช้ค้น
-- ดูสุขภาพ/สถิติใช้งานสด (แอดมิน): `GET /api/health/detail` — provider, ปริมาณแชต, error rate, latency p50/95/99
+- **แชต** — ถาม-ตอบ เลือกได้ว่าจะให้ตอบสั้นหรือละเอียด แนบรูปหน้าจอ HMI ให้ AI อ่านก็ได้
+- **เครื่องจักร** — จับคู่เครื่อง ↔ ตัวควบคุม และปั๊ม QR ไปแปะหน้าเครื่อง
+  ช่างสแกนแล้วเข้าแชตที่ล็อกขอบเขตไว้เฉพาะคู่มือของเครื่องนั้น
+- **จัดการเอกสาร** — อัปโหลด/จัดหมวดคู่มือ ดูสถานะการประมวลผล และจัดการฐานข้อมูล error
+- **แหล่งข้อมูล** — ดูข้อมูลที่ sync มาจาก SQL และสั่ง sync ใหม่
+- **ตั้งค่า AI** — เลือกโมเดล ปรับพารามิเตอร์ แก้ prompt
+- **ความคิดเห็น** — ดูว่าช่างให้ feedback อะไรกับคำตอบบ้าง
+
+## เอกสารเพิ่มเติม
+
+- [ARCHITECTURE.md](ARCHITECTURE.md) — โครงสร้างระบบและ data flow
+- [DEVELOPER.md](DEVELOPER.md) — แก้โค้ด เพิ่มหน้า เพิ่ม API และข้อควรระวัง
+- [DEPLOY.md](DEPLOY.md) — ขึ้น production, checklist ความปลอดภัย, backup
+
+## หมายเหตุ
+
+โปรเจกต์นี้เป็นเทมเพลตเปล่า ไม่มีคู่มือหรือข้อมูลโรงงานติดมาด้วย
+คู่มือของผู้ผลิตมีลิขสิทธิ์ ผู้ใช้ต้องอัปโหลดของตัวเอง
+
+รันเทสต์: `python -m pytest` · สร้างเดโมใหม่: `python tools/build_demo.py`
