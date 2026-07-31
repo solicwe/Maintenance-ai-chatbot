@@ -49,7 +49,6 @@
   },
   "sources": {
     "provider": "local",
-    "emp_table": "TB_Emp_Mapping",
     "mssql": {
       "driver": "ODBC Driver 17 for SQL Server",
       "server": "",

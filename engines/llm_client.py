@@ -1,9 +1,10 @@
-"""Centralized LLM client + embedding factory — LOCAL only.
+"""Centralized LLM client + embedding factory.
 
-Everything (chat / embeddings / vision) runs against a self-hosted,
-OpenAI-compatible server (vLLM / Ollama / LM Studio) on a SEPARATE machine.
-There is NO cloud / OpenAI dependency — the `openai` SDK + `langchain_openai`
-are kept purely as the HTTP transport to that local server.
+Everything (chat / embeddings / vision) runs against ONE OpenAI-compatible
+endpoint. That can be a self-hosted server on a separate machine (vLLM /
+Ollama / LM Studio) or a cloud provider (OpenAI / OpenRouter / Groq) — the
+code is identical either way; only MTNBOT_LOCAL_BASE_URL changes. The `openai`
+SDK + `langchain_openai` are kept purely as the HTTP transport.
 
 Three models, each invoked ON DEMAND (the web app never holds a model in memory;
 it only sends an HTTP request when a feature is actually used):
