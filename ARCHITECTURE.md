@@ -1,29 +1,32 @@
 # Architecture
 
-A maintenance chatbot for factory technicians — robot controllers, PLCs, inverters, and general
-equipment. It answers in Thai, keeping technical terms in English the way technicians actually
-speak.
+A maintenance assistant for factory technicians covering robot controllers, PLCs, inverters, and
+general equipment. Responses are written in Thai with technical terminology retained in English,
+matching the vocabulary used on the shop floor.
 
-The interesting part is not the chat UI, it is what goes into the prompt. Every question triggers a
-parallel fan-out across several sources, and the answer is assembled from whatever came back.
+The substance of the system is context assembly rather than the chat interface. Each question
+triggers a parallel lookup across several sources, and the response is composed from the combined
+results.
 
-## Three models, one endpoint
+## Model layer
 
-Everything talks to an **OpenAI-compatible API**, so the same code runs against OpenAI, OpenRouter,
-Groq, or a self-hosted vLLM / Ollama / LM Studio box. Three models are called on demand:
+All model calls target a single OpenAI-compatible endpoint. The same code therefore runs against a
+hosted provider (OpenAI, OpenRouter, Groq) or a self-hosted server (vLLM, Ollama, LM Studio). Three
+models are invoked on demand:
 
 | Role | Config key | Notes |
 |------|-----------|-------|
-| chat | `ai.local.chat_model` | writes the answer |
-| embedding | `ai.local.embed_model` | builds and queries the `db_local` vector store |
-| vision | `ai.local.vision_model` | optional — leave blank and image reading turns off cleanly |
+| chat | `ai.local.chat_model` | Composes the response |
+| embedding | `ai.local.embed_model` | Builds and queries the `db_local` vector store |
+| vision | `ai.local.vision_model` | Optional. Leaving it blank disables image input |
 
-The endpoint and key come from the environment only (`MTNBOT_LOCAL_BASE_URL` /
-`MTNBOT_LOCAL_API_KEY`) — never from `config.json`, never from the UI, so they cannot leak through
-the settings page. Each model can point at its own `*_base_url` if you split them across hosts.
-All of that routing lives in `engines/llm_client.py`; the `openai` / `langchain_openai` SDKs are
-just the HTTP transport. Web search is optional and goes through a self-hosted SearxNG — no LLM
-involved there.
+The endpoint and API key are read from the environment only (`MTNBOT_LOCAL_BASE_URL` and
+`MTNBOT_LOCAL_API_KEY`). They are never read from `config.json` or the user interface, so they
+cannot be exposed through the settings page. Each model may override the shared endpoint with its
+own `*_base_url` when the models are distributed across hosts. This resolution logic is contained
+in `engines/llm_client.py`; the `openai` and `langchain_openai` SDKs serve only as HTTP transport.
+Web search is optional and routed through a self-hosted SearxNG instance, which involves no model
+call.
 
 ## Request flow
 
@@ -45,10 +48,11 @@ run_web.py  → builds prompt (system prompt by answer-style + feedback guidance
             → LLM chat (streaming)  → response
 ```
 
-Each context block is labelled (`=== Manual Reference ===`, `=== Spare Parts & Stock ===`, …) and
-the system prompt tells the model what each one means and when it is allowed to use it. That
-labelling is what keeps the model from, say, dumping a spare-parts table onto a question that was
-only about a cause.
+Each context block carries an explicit label (`=== Manual Reference ===`,
+`=== Spare Parts & Stock ===`, and so on). The system prompt defines what each label means and the
+conditions under which the model may draw on it. This labelling is what prevents unrelated material
+from entering a response, such as a spare-parts table appearing in an answer that only asked about
+a cause.
 
 ## Run
 

@@ -1,79 +1,85 @@
-# Hozenjung AI (MtnBot)
+# Maintenance AI Chatbot
 
-ผู้ช่วยซ่อมบำรุงสำหรับช่างในโรงงาน ช่างพิมพ์รหัส error หรือเล่าอาการเสียเข้ามา
-ระบบจะไปค้นคู่มือ PDF ของเครื่องนั้น แล้วตอบเป็นภาษาไทยว่าต้องทำอะไรบ้าง
-พร้อมอ้างอิงหน้าคู่มือที่ใช้ตอบ
+A retrieval-augmented assistant for factory maintenance technicians. A technician enters an error
+code or describes a fault, and the system searches the equipment manuals for that machine and
+returns the corrective procedure in Thai, with citations to the manual pages it used.
 
-อยากดูหน้าตาก่อน เปิด GitHub Pages ของ repo นี้ได้เลย (Settings → Pages → Deploy from a branch → `main` / `/docs`)
-เป็นเดโมที่ใช้ข้อมูลสมมติล้วน ไม่ต้องมีเซิร์ฟเวอร์หรือ API key
+**[View the live demo](https://solicwe.github.io/Maintenance-ai-chatbot/)** — a static preview of
+the full interface, running on sample data. No server or API key required.
 
-## ระบบทำงานยังไง
+## How it works
 
-เวลาช่างถามมา ระบบจะรวบรวมข้อมูลจากหลายที่พร้อมกัน แล้วส่งให้ AI เรียบเรียงเป็นคำตอบเดียว
+Each question triggers a parallel lookup across several sources. The results are combined into a
+single prompt, and the model composes one answer from them.
 
-| แหล่งข้อมูล | ได้อะไรมา |
+| Source | Contribution |
 |---|---|
-| คู่มือ PDF | ระบบตัดเป็นท่อน ๆ ทำ embedding เก็บใน ChromaDB แล้วค้นด้วยความหมาย (ไม่ใช่แค่คีย์เวิร์ด) |
-| ฐานข้อมูล error | ความหมายรหัส สาเหตุ วิธีแก้ ที่ดึงออกมาจากตารางในคู่มือ |
-| ข้อมูลเครื่องจักร | สเปกเครื่อง อะไหล่ที่ใช้ สต็อกคงเหลือ ประวัติซ่อม (ต่อ SQL แบบอ่านอย่างเดียว ถ้ามี) |
+| Equipment manuals (PDF) | Chunked, embedded, and stored in ChromaDB, then retrieved by semantic similarity rather than keyword match |
+| Error-code database | Code meanings, causes, and corrective actions extracted from manual tables |
+| Machine data | Specifications, spare parts, stock levels, and repair history, read from SQL in read-only mode when configured |
 
-คำตอบจะสตรีมออกมาทีละคำ และมีปุ่มให้ช่างกดว่าคำตอบมีประโยชน์ไหม
-ซึ่งระบบจะจำไว้ใช้ปรับคำตอบครั้งต่อ ๆ ไป
+Answers stream token by token. Technicians can rate each answer, and that feedback is retrieved
+for similar questions later to steer subsequent responses.
 
-ส่วนที่คุยกับ AI ใช้ **OpenAI-compatible API** เลยเลือกได้ว่าจะต่อ cloud (OpenAI, OpenRouter, Groq)
-หรือรันโมเดลเองในโรงงาน (vLLM, Ollama, LM Studio) โดยไม่ต้องแก้โค้ด
+The model layer targets an OpenAI-compatible API, so the same code runs against a hosted provider
+(OpenAI, OpenRouter, Groq) or a self-hosted server (vLLM, Ollama, LM Studio) with no code changes.
 
-## เริ่มใช้งาน
+## Getting started
 
 ```bash
 pip install -r requirements.txt
-cp .env.example .env      # ใส่ API key + ตั้งรหัสผ่านของคุณ
+cp .env.example .env      # add your API key and set passwords
 python run_web.py
 ```
 
-เปิด <http://localhost:8777> แล้วล็อกอิน (Windows ดับเบิลคลิก `run_web.bat` ได้เลย
-ครั้งแรกมันจะสร้าง venv + ลง dependency ให้เอง)
+Open <http://localhost:8777> and sign in. On Windows, `run_web.bat` performs the same steps and
+creates the virtual environment on first run.
 
-ตอนแรกระบบจะยังว่างเปล่า ให้เข้าหน้า **จัดการเอกสาร** อัปโหลดคู่มือ PDF ของเครื่องที่ดูแล
-เลือกยี่ห้อ/รุ่น แล้วกด Process ระบบจะอ่านคู่มือ ดึงรหัส error ออกมา และทำ index ให้ค้นได้
-จากนั้นก็ถามในหน้าแชตได้เลย
+The system starts empty. Open the **Documents** page, upload the manuals for the equipment you
+maintain, select the manufacturer and model, and run Process. The system extracts error codes and
+builds the search index, after which the chat becomes usable.
 
-## ตั้งค่า
+## Configuration
 
-ค่าที่เป็นความลับอยู่ใน `.env` เท่านั้น ไม่เก็บใน config และไม่รับจากหน้าเว็บ
+Credentials are read from `.env` only. They are never stored in configuration files and are never
+returned by the web interface.
 
 ```bash
-MTNBOT_LOCAL_BASE_URL=https://api.openai.com/v1   # endpoint ของ AI
-MTNBOT_LOCAL_API_KEY=sk-...                       # API key ของคุณ
-MTNBOT_ADMIN_PASSWORD=...                         # ไม่ตั้ง = บัญชี admin ถูกปิด
-MTNBOT_USER_PASSWORD=...                          # ไม่ตั้ง = บัญชี user ถูกปิด
+MTNBOT_LOCAL_BASE_URL=https://api.openai.com/v1   # OpenAI-compatible endpoint
+MTNBOT_LOCAL_API_KEY=sk-...                       # your API key
+MTNBOT_ADMIN_PASSWORD=...                         # unset disables the admin account
+MTNBOT_USER_PASSWORD=...                          # unset disables the user account
 ```
 
-ที่เหลือ (ชื่อโมเดล, temperature, จำนวนผลค้น, เปิด/ปิด web search, prompt)
-แก้ได้จากหน้า **ตั้งค่า AI** หรือแก้ `config.json` ตรง ๆ — คัดลอกจาก `config.example.json`
-ถ้าไม่มีไฟล์ ระบบจะสร้างค่าเริ่มต้นให้เอง
+Everything else — model names, temperature, retrieval depth, web search, and the system prompts —
+is editable from the **Settings** page or directly in `config.json`. Copy `config.example.json` as
+a starting point; if the file is absent the application writes defaults on first run.
 
-ตัวอย่าง `.env` แบบเต็มพร้อมคำอธิบายทุกบรรทัดอยู่ใน [`.env.example`](.env.example)
+See [`.env.example`](.env.example) for the complete set of variables with inline documentation.
 
-## หน้าจอในระบบ
+## Interface
 
-- **แชต** — ถาม-ตอบ เลือกได้ว่าจะให้ตอบสั้นหรือละเอียด แนบรูปหน้าจอ HMI ให้ AI อ่านก็ได้
-- **เครื่องจักร** — จับคู่เครื่อง ↔ ตัวควบคุม และปั๊ม QR ไปแปะหน้าเครื่อง
-  ช่างสแกนแล้วเข้าแชตที่ล็อกขอบเขตไว้เฉพาะคู่มือของเครื่องนั้น
-- **จัดการเอกสาร** — อัปโหลด/จัดหมวดคู่มือ ดูสถานะการประมวลผล และจัดการฐานข้อมูล error
-- **แหล่งข้อมูล** — ดูข้อมูลที่ sync มาจาก SQL และสั่ง sync ใหม่
-- **ตั้งค่า AI** — เลือกโมเดล ปรับพารามิเตอร์ แก้ prompt
-- **ความคิดเห็น** — ดูว่าช่างให้ feedback อะไรกับคำตอบบ้าง
+| Page | Purpose |
+|---|---|
+| Chat | Question and answer, with selectable answer depth and optional image input for HMI screenshots |
+| Machines | Maps machines to their controllers and generates QR codes. Scanning one opens a chat scoped to that machine's manuals |
+| Documents | Manual upload, categorisation, processing status, and error-database management |
+| Data Sources | Displays SQL mirror contents and triggers re-synchronisation |
+| Settings | Model selection, generation parameters, and prompt editing |
+| Feedback | Review of technician ratings and comments |
 
-## เอกสารเพิ่มเติม
+## Documentation
 
-- [ARCHITECTURE.md](ARCHITECTURE.md) — โครงสร้างระบบและ data flow
-- [DEVELOPER.md](DEVELOPER.md) — แก้โค้ด เพิ่มหน้า เพิ่ม API และข้อควรระวัง
-- [DEPLOY.md](DEPLOY.md) — ขึ้น production, checklist ความปลอดภัย, backup
+| File | Contents |
+|---|---|
+| [ARCHITECTURE.md](ARCHITECTURE.md) | System structure and request flow |
+| [DEVELOPER.md](DEVELOPER.md) | Development workflow, extension points, and known pitfalls |
+| [DEPLOY.md](DEPLOY.md) | Production deployment, security checklist, and backup procedure |
 
-## หมายเหตุ
+## Notes
 
-โปรเจกต์นี้เป็นเทมเพลตเปล่า ไม่มีคู่มือหรือข้อมูลโรงงานติดมาด้วย
-คู่มือของผู้ผลิตมีลิขสิทธิ์ ผู้ใช้ต้องอัปโหลดของตัวเอง
+This repository ships as an empty template. It contains no manuals and no plant data; manufacturer
+documentation is copyrighted and must be supplied by the operator.
 
-รันเทสต์: `python -m pytest` · สร้างเดโมใหม่: `python tools/build_demo.py`
+Run the test suite with `python -m pytest`. Rebuild the static demo with
+`python tools/build_demo.py`.

@@ -1,7 +1,9 @@
-# Deploy Guide — Hozenjung AI (MtnBot)
+# Deployment Guide
 
-Target: **Windows Server + IIS reverse proxy** (`https://<host>/AI_CHATBOT` → `localhost:8777`).
-The app is a single Python process (FastAPI/uvicorn). IIS terminates HTTPS and forwards to it.
+Reference target: Windows Server with an IIS reverse proxy forwarding
+`https://<host>/AI_CHATBOT` to `localhost:8777`. The application runs as a single Python process
+(FastAPI/uvicorn); IIS terminates HTTPS and forwards requests to it. Any other reverse proxy works
+the same way — only `ROOT_PATH` and the rewrite rule change.
 
 ---
 

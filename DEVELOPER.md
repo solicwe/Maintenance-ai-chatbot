@@ -1,20 +1,22 @@
-# Developer Guide — Hozenjung AI (MtnBot)
+# Developer Guide
 
-For the next developer. **Architecture & data-flow live in [`ARCHITECTURE.md`](ARCHITECTURE.md)** —
-read that first. This file is the practical "how do I run it / add things / not break it".
+System structure and request flow are documented in
+[`ARCHITECTURE.md`](ARCHITECTURE.md) and should be read first. This guide covers day-to-day
+development: running the project, extending it, and the constraints that are easy to violate.
 
 ---
 
-## Quick start (dev)
+## Quick start
 
 ```bash
 pip install -r requirements.txt -r requirements-dev.txt
-python run_web.py          # http://localhost:8777  (zero env setup needed for local)
-python -m pytest -q        # the test suite (must stay green — it's the CI gate)
+python run_web.py          # http://localhost:8777
+python -m pytest -q        # test suite; this is the CI gate and must stay green
 ```
-No `.env`, no DB, no API key required to boot locally. Set `MTNBOT_LOCAL_BASE_URL` +
-`MTNBOT_LOCAL_API_KEY` (the local AI server) to actually run chat/embed/vision.
-Deploy/ops → [`DEPLOY.md`](DEPLOY.md).
+
+The application boots without a `.env` file, a database, or an API key. Set
+`MTNBOT_LOCAL_BASE_URL` and `MTNBOT_LOCAL_API_KEY` to enable chat, embedding, and vision.
+Deployment is covered in [`DEPLOY.md`](DEPLOY.md).
 
 ---
 
@@ -110,7 +112,7 @@ If a class "doesn't apply", you forgot this step (or it's an arbitrary value lik
 
 ---
 
-## Gotchas (the landmines)
+## Constraints and common mistakes
 
 1. **Config is read ONCE at startup.** `config.json` / `.env` load into memory on boot
    and are never re-read. Edit them → **restart**. (Symptom: Settings shows the old
