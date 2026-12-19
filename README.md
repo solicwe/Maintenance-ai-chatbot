@@ -1,19 +1,31 @@
 # Maintenance AI Chatbot
 
-A retrieval-augmented assistant for factory maintenance technicians. A technician enters an error
-code or describes a fault, and the system searches the equipment manuals for that machine and
-returns the corrective procedure in Thai, with citations to the manual pages it used.
+A retrieval-augmented assistant for factory maintenance technicians. A technician types an error code or
+describes a fault, and gets the corrective procedure in Thai with citations to the manual pages it came from.
+Solo project from a summer internship.
 
-**[View the live demo](https://solicwe.github.io/Maintenance-ai-chatbot/)**: a static preview of
-the full interface, running on sample data. No server or API key required.
+[Live demo](https://solicwe.github.io/Maintenance-ai-chatbot/) · [Architecture](ARCHITECTURE.md) · [Deployment](DEPLOY.md) ·
+[![CI](https://github.com/solicwe/Maintenance-ai-chatbot/actions/workflows/ci.yml/badge.svg)](https://github.com/solicwe/Maintenance-ai-chatbot/actions/workflows/ci.yml)
+
+<img src="assets/screenshots/01-chat.jpg" width="100%" alt="Chat: an error code returns the corrective steps" />
 
 <p>
-  <img src="assets/screenshots/01-chat.jpg" width="32%" alt="Chat: an error code returns the corrective steps" />
-  <img src="assets/screenshots/02-machines.jpg" width="32%" alt="Machine list with controllers and QR codes" />
-  <img src="assets/screenshots/03-documents.jpg" width="32%" alt="Manual and data management" />
+  <img src="assets/screenshots/02-machines.jpg" width="49%" alt="Machine list with controllers and QR codes" />
+  <img src="assets/screenshots/03-documents.jpg" width="49%" alt="Manual and data management" />
 </p>
 
-<sub>Screenshots are from the static demo, which runs on made-up sample data. The repository contains no company data.</sub>
+<sub>The live demo is a static preview of the full interface on made-up sample data; it needs no server or API
+key. The repository contains no company data.</sub>
+
+## Highlights
+
+- Each question searches the manuals (embeddings in ChromaDB), an error-code table and machine data in parallel,
+  and one streamed answer is composed from the results.
+- Answers cite the manual pages they used, so a technician can check the source.
+- Runs against any OpenAI-compatible API, hosted (OpenAI, OpenRouter, Groq) or self-hosted (vLLM, Ollama), with
+  no code changes.
+- Technician ratings are stored and retrieved for similar questions later.
+- 69 test files; CI runs ruff, mypy and pytest on every push.
 
 ## How it works
 
