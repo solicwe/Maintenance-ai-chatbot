@@ -13,7 +13,7 @@ the full interface, running on sample data. No server or API key required.
   <img src="assets/screenshots/03-documents.jpg" width="32%" alt="Manual and data management" />
 </p>
 
-<sub>Screenshots are from the static demo, which runs on made-up sample data.</sub>
+<sub>Screenshots are from the static demo, which runs on made-up sample data. The repository contains no company data.</sub>
 
 ## How it works
 

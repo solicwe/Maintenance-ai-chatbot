@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 {# Base layout — ทุกหน้า extend ไฟล์นี้. Shell = sidebar (ยุบได้) + top bar + content.
    blocks:
-     title         — ชื่อแท็บ (default "Hozenjung AI")
+     title         — ชื่อแท็บ (default "Maintenance AI")
      head_scripts  — JS ของหน้า ที่ต้องโหลด "ก่อน" Alpine
      alpine        — override เป็นค่าว่างสำหรับหน้าที่ไม่ใช้ Alpine (login)
      head_extra    — <style>/<script> เพิ่มเติมท้าย head
@@ -18,7 +18,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{% block title %}Hozenjung AI{% endblock %}</title>
+    <title>{% block title %}Maintenance AI{% endblock %}</title>
     <link rel="stylesheet" href="{{ request.scope.root_path }}/static/css/tailwind.css?v={{ asset_version }}">
     {% block head_scripts %}{% endblock %}
     {% block alpine %}<script src="{{ request.scope.root_path }}/static/js/alpine.min.js?v={{ asset_version }}" defer></script>{% endblock %}
@@ -71,7 +71,7 @@
                 <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"></path></svg>
             </button>
             <div class="min-w-0 flex-1">
-                <h1 class="text-base sm:text-xl font-bold text-slate-800 truncate leading-tight">{% block page_title %}Hozenjung AI{% endblock %}</h1>
+                <h1 class="text-base sm:text-xl font-bold text-slate-800 truncate leading-tight">{% block page_title %}Maintenance AI{% endblock %}</h1>
                 <p class="hidden sm:block text-xs text-slate-500 truncate">{% block page_subtitle %}{% endblock %}</p>
             </div>
             <!-- Plant selector (static decoration — ยังไม่มีระบบหลายโรงงานจริง) -->
@@ -116,7 +116,7 @@
                 </div>
                 <div class="hidden sm:block leading-tight">
                     <p class="text-sm font-medium text-slate-700" x-text="($store.nav && $store.nav.role === 'admin') ? 'ผู้ดูแลระบบ' : 'ผู้ใช้งาน'">ผู้ใช้งาน</p>
-                    <p class="text-[11px] text-slate-400">Hozenjung AI</p>
+                    <p class="text-[11px] text-slate-400">Maintenance AI</p>
                 </div>
             </div>
         </div>

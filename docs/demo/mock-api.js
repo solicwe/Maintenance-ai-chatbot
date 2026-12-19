@@ -162,7 +162,7 @@
             '| 2026-05-30 | D0001 ขึ้นตอนเช้า | คอนเน็กเตอร์หลวม | ขันคอนเน็กเตอร์ใหม่ |\n' +
             '| 2026-03-11 | Robot ไม่ขยับ | Servo amp เสีย | เปลี่ยน servo amplifier |\n\n' +
             'รวม 3 ครั้งใน 6 เดือน — สังเกตว่า D0001 กลับมาซ้ำ 2 ครั้ง หลังเปลี่ยน CPU board แล้วยังไม่พบซ้ำอีกครับ',
-        greet: 'สวัสดีครับ ผมคือ Hozenjung AI ผู้ช่วยช่างซ่อมบำรุงครับ\n\n' +
+        greet: 'สวัสดีครับ ผมคือ Maintenance AI ผู้ช่วยช่างซ่อมบำรุงครับ\n\n' +
             'พิมพ์รหัส error (เช่น D0001) หรือถามเรื่องเครื่องจักร อะไหล่ ประวัติซ่อม PM ได้เลยครับ\n\n' +
             '_(นี่เป็นเดโมแบบ static — คำตอบเป็นตัวอย่างที่เตรียมไว้ ไม่ได้เรียก AI จริง)_',
         fallback: 'ตอนนี้คุณกำลังดู **เดโมแบบ static** อยู่ครับ — ไม่มีเซิร์ฟเวอร์ AI ต่ออยู่จริง\n\n' +
@@ -329,10 +329,10 @@
 
             case '/api/settings/prompts':
                 return json({
-                    detailed: 'You are "Hozenjung AI" — a senior industrial-maintenance engineer.\n' +
+                    detailed: 'You are "Maintenance AI" — a senior industrial-maintenance engineer.\n' +
                         'ตอบอย่างมั่นใจ ลงลึกมีเหตุผล เล่าให้เข้าใจง่าย…\n\n' +
                         '(ตัวอย่างย่อสำหรับเดโม — พรอมต์จริงยาวกว่านี้มาก แก้ไขได้จากหน้านี้)',
-                    concise: 'You are "Hozenjung AI" — a senior industrial-maintenance engineer.\n' +
+                    concise: 'You are "Maintenance AI" — a senior industrial-maintenance engineer.\n' +
                         'ตอบ "ตรงตัว สั้น มั่นใจ" — ถามอะไรตอบสิ่งนั้นตรง ๆ…\n\n' +
                         '(ตัวอย่างย่อสำหรับเดโม — พรอมต์จริงยาวกว่านี้มาก แก้ไขได้จากหน้านี้)',
                     default_style: STATE.style

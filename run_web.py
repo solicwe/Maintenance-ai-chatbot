@@ -830,7 +830,7 @@ if __name__ == "__main__":
                 "be set while MTNBOT_ENV=production (or MTNBOT_REQUIRE_NON_DEFAULT_PW)."
             )
         print("\n" + "=" * 56)
-        print("  Hozenjung AI  ->  http://localhost:%d/" % port)
+        print("  Maintenance AI  ->  http://localhost:%d/" % port)
         if admin_pw_unset or user_pw_unset:
             print("  WARNING: %s%s account disabled (env password not set)."
                   % ("admin " if admin_pw_unset else "", "user" if user_pw_unset else ""))

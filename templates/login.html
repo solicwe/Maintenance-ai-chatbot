@@ -1,5 +1,5 @@
 {% extends "_base.html" %}
-{% block title %}เข้าสู่ระบบ — Hozenjung AI{% endblock %}
+{% block title %}เข้าสู่ระบบ — Maintenance AI{% endblock %}
 {# หน้า public: ไม่มี Alpine, ไม่มี sidebar/top bar #}
 {% block alpine %}{% endblock %}
 {% block head_extra %}
@@ -20,9 +20,9 @@
         <!-- Brand mark -->
         <div class="text-center mb-6">
             <div class="w-16 h-16 rounded-2xl bg-gradient-to-br from-indigo-100 to-blue-100 grid place-items-center mx-auto mb-4 shadow-lg shadow-indigo-500/15 ring-1 ring-white/60">
-                <img src="{{ request.scope.root_path }}/static/img/logo-bot.svg" alt="Hozenjung AI" class="w-14 h-14">
+                <img src="{{ request.scope.root_path }}/static/img/logo-bot.svg" alt="Maintenance AI" class="w-14 h-14">
             </div>
-            <h1 class="text-xl font-bold text-slate-800 tracking-tight">Hozenjung AI</h1>
+            <h1 class="text-xl font-bold text-slate-800 tracking-tight">Maintenance AI</h1>
             <p class="text-[11px] font-semibold tracking-[0.25em] text-indigo-400 mt-0.5">PLATFORM</p>
             <p class="text-sm text-slate-500 mt-2">ผู้ช่วยค้นหาความรู้สำหรับงานซ่อมบำรุง</p>
         </div>
@@ -55,10 +55,10 @@
             <div class="flex items-center justify-center gap-2 pt-1 border-t border-slate-100 mt-1">
                 <img src="{{ request.scope.root_path }}/static/img/logo-bot.svg" alt="Logo"
                      class="h-6 object-contain opacity-80 mt-3" onerror="this.style.display='none'">
-                <span class="text-[11px] text-slate-400 mt-3">Hozenjung AI</span>
+                <span class="text-[11px] text-slate-400 mt-3">Maintenance AI</span>
             </div>
         </form>
-        <p class="text-center text-[11px] text-slate-400 mt-4">© Hozenjung AI</p>
+        <p class="text-center text-[11px] text-slate-400 mt-4">© Maintenance AI</p>
     </div>
 
     <script nonce="{{ request.state.csp_nonce }}">

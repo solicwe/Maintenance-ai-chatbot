@@ -35,11 +35,11 @@ Open `http://localhost:8777/` to smoke-test before putting IIS in front.
 it as a service with [NSSM](https://nssm.cc) so it auto-starts on boot and restarts on
 crash:
 ```bat
-nssm install HozenjungAI "%CD%\.venv\Scripts\python.exe" "run_web.py"
-nssm set HozenjungAI AppDirectory "%CD%"
-nssm start HozenjungAI
+nssm install MaintenanceAI "%CD%\.venv\Scripts\python.exe" "run_web.py"
+nssm set MaintenanceAI AppDirectory "%CD%"
+nssm start MaintenanceAI
 ```
-After editing `.env` or `config.json`, restart the service (`nssm restart HozenjungAI`)
+After editing `.env` or `config.json`, restart the service (`nssm restart MaintenanceAI`)
 See section 3 (config is read once at startup).
 
 ---
