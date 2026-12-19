@@ -7,6 +7,14 @@ returns the corrective procedure in Thai, with citations to the manual pages it 
 **[View the live demo](https://solicwe.github.io/Maintenance-ai-chatbot/)**: a static preview of
 the full interface, running on sample data. No server or API key required.
 
+<p>
+  <img src="assets/screenshots/01-chat.jpg" width="32%" alt="Chat: an error code returns the corrective steps" />
+  <img src="assets/screenshots/02-machines.jpg" width="32%" alt="Machine list with controllers and QR codes" />
+  <img src="assets/screenshots/03-documents.jpg" width="32%" alt="Manual and data management" />
+</p>
+
+<sub>Screenshots are from the static demo, which runs on made-up sample data.</sub>
+
 ## How it works
 
 Each question triggers a parallel lookup across several sources. The results are combined into a
