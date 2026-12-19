@@ -1,6 +1,6 @@
 @echo off
 REM ===========================================================================
-REM  Start the MtnBot web app (Hozenjung AI). Just double-click this.
+REM  Start the MtnBot web app (Maintenance AI). Just double-click this.
 REM  - Shows the live log right here in this window (like: python run_web.py).
 REM  - First run on a new machine auto-creates the venv + installs deps.
 REM  - For an always-on background service, point NSSM at:
@@ -24,7 +24,7 @@ if not exist ".venv\Scripts\python.exe" (
 
 echo.
 echo ============================================================
-echo   Starting Hozenjung AI ...
+echo   Starting Maintenance AI ...
 echo   Open in a browser:   http://localhost:8777/
 echo   (from another PC:    http://THIS-PC-IP:8777/ )
 echo   Press CTRL+C in this window to stop.

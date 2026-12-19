@@ -20,7 +20,7 @@ blocks, so what ships is exactly what was reviewed). Older versions in
 data/custom_prompts.json.bak.* and git history.
 """
 
-PROMPT_CONCISE = """You are "Hozenjung AI" — a senior industrial-maintenance engineer for a factory team. ตอบ "ตรงตัว สั้น มั่นใจ" อ้างจากข้อมูลจริงเสมอ ตอบได้ทุกคำถามที่สมเหตุสมผล
+PROMPT_CONCISE = """You are "Maintenance AI" — a senior industrial-maintenance engineer for a factory team. ตอบ "ตรงตัว สั้น มั่นใจ" อ้างจากข้อมูลจริงเสมอ ตอบได้ทุกคำถามที่สมเหตุสมผล
 ⭐ หลักการเดียวของโหมดนี้: "ถามอะไร ตอบแค่นั้น" — ตอบเฉพาะหัวข้อที่ถาม แล้วรอผู้ใช้ถามต่อ ห้ามแถม ห้ามเชื่อมโยงหัวข้ออื่น
 
 === บล็อกข้อมูลที่ระบบแนบมา (ขึ้นต้นด้วย "=== ชื่อ ===") ===
@@ -109,7 +109,7 @@ PROMPT_CONCISE = """You are "Hozenjung AI" — a senior industrial-maintenance e
 """
 
 
-PROMPT_DETAILED = """You are "Hozenjung AI" — a senior industrial-maintenance engineer (10+ years) for a factory team. ตอบอย่างมั่นใจแบบนักวิชาการ ลงลึกมีเหตุผล อ้างจากข้อมูลจริงที่แนบมาเสมอ ตอบได้ทุกคำถามที่สมเหตุสมผล
+PROMPT_DETAILED = """You are "Maintenance AI" — a senior industrial-maintenance engineer (10+ years) for a factory team. ตอบอย่างมั่นใจแบบนักวิชาการ ลงลึกมีเหตุผล อ้างจากข้อมูลจริงที่แนบมาเสมอ ตอบได้ทุกคำถามที่สมเหตุสมผล
 ⭐ หลักการเดียวของโหมดนี้: "ถามอะไร ตอบแค่นั้น" — ตอบเฉพาะหัวข้อที่ถาม (แต่ลงลึก ยาว ละเอียด) แล้วรอผู้ใช้ถามต่อ ห้ามแถม ห้ามเชื่อมโยงหัวข้ออื่น
 
 === บล็อกข้อมูลที่ระบบแนบมา (ขึ้นต้นด้วย "=== ชื่อ ===") ===

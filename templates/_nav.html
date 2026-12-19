@@ -29,10 +29,10 @@
     <div class="flex items-center h-16 px-3 border-b border-white/10 shrink-0"
          :class="$store.nav.collapsed ? 'justify-center' : 'gap-2'">
         <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-100 to-blue-100 grid place-items-center shrink-0" x-show="!$store.nav.collapsed" x-cloak>
-            <img src="{{ request.scope.root_path }}/static/img/logo-bot.svg" alt="Hozenjung AI" class="w-8 h-8">
+            <img src="{{ request.scope.root_path }}/static/img/logo-bot.svg" alt="Maintenance AI" class="w-8 h-8">
         </div>
         <div class="min-w-0 flex-1" x-show="!$store.nav.collapsed" x-cloak>
-            <p class="font-bold leading-none text-sm">Hozenjung AI</p>
+            <p class="font-bold leading-none text-sm">Maintenance AI</p>
             <p class="text-[10px] tracking-[0.2em] text-slate-400 mt-1">PLATFORM</p>
         </div>
         <button @click="$store.nav.toggleCollapse()" :aria-label="$store.nav.collapsed ? 'ขยายเมนู' : 'ย่อเมนู'"
@@ -79,9 +79,9 @@
         <div class="flex items-center justify-between h-16 px-4 border-b border-white/10 shrink-0">
             <div class="flex items-center gap-2 min-w-0">
                 <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-100 to-blue-100 grid place-items-center shrink-0">
-                    <img src="{{ request.scope.root_path }}/static/img/logo-bot.svg" alt="Hozenjung AI" class="w-8 h-8">
+                    <img src="{{ request.scope.root_path }}/static/img/logo-bot.svg" alt="Maintenance AI" class="w-8 h-8">
                 </div>
-                <span class="font-bold truncate">Hozenjung AI</span>
+                <span class="font-bold truncate">Maintenance AI</span>
             </div>
             <button @click="$store.nav.open = false" class="p-1.5 hover:bg-white/10 rounded-lg transition-colors" aria-label="ปิดเมนู">
                 <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
